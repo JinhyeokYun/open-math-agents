@@ -1,0 +1,4 @@
+'OMA.S_oeis_a094739.from_upper_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OMA.S_oeis_a094740.from_upper_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OMA.S_oeis_a096017.from_upper_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'OMA.S_oeis_a287164.from_upper_bound' depends on axioms: [propext, Classical.choice, Quot.sound]

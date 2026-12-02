@@ -1,0 +1,2 @@
+'ZeroAllowed.signed_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ZeroAllowed.conductor_class_bound' depends on axioms: [propext, Classical.choice, Quot.sound]

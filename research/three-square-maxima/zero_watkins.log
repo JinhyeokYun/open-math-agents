@@ -1,0 +1,7 @@
+A095811: 23404 class/conductor pairs, 20753 hits, 25 exact maxima
+[427, 1555, 3763, 6307, 13843, 16003, 21547, 34483, 48427, 54763, 85507, 90787, 111763, 103387, 166147, 137083, 222643, 211843, 289963, 253507, 296587, 319867, 462883, 375523, 393187]
+Watkins alone proves k=1..25; the other five bounds use Kimura.
+A094739: all 33 terms, largest 427
+A094740: all 57 terms, largest 793
+A096017: all 102 terms, largest 1507
+A287164: all 10 terms, largest 163

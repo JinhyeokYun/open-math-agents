@@ -1,0 +1,3 @@
+'ThreeSquareConsequences.zero_first' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ThreeSquareConsequences.positive_first' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ThreeSquareConsequences.distinct_first' depends on axioms: [propext, Classical.choice, Quot.sound]
