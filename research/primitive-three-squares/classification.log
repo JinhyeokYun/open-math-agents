@@ -1,0 +1,4 @@
+candidate integers 602; maximum 4075
+k=1 count=60 maximum=793 witnesses=[(6, 9, 26)]
+k=2 count=147 maximum=1885 witnesses=[(12, 29, 30), (16, 27, 30)]
+k=3 count=185 maximum=4075 witnesses=[(5, 9, 63), (23, 39, 45), (31, 33, 45)]
