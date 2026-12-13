@@ -1,0 +1,1191 @@
+import OMAReductions.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H2_R1_H4_R1_H2_R1_H2_R4
+
+-- Credit: @JinhyeokYun
+/-!
+Charge each primitive order layer separately in the forest of 11^b+1.
+
+The key step is a family of integral representatives modulo every 11^N.
+The mixed layer indexed by p^u*q^v has (X^q+1)/(X+1) as its denominator.
+No nonempty proper alternating prefix in X^p is divisible by this denominator,
+by coprimality of the two orders. This forces a lower bound at every cutoff.
+A sorted sum then gives a cost of at least the bit length of p for this layer.
+
+The proof builds the multiplicative terminal map and the actual visit
+multiplicities. Thus the estimates charge disjoint portions of the same
+dyadic budget, including when the forest has several branching vertices.
+-/
+
+namespace SeedOwnership1052
+open Finset
+private theorem small_factor {p q : ℕ} (hp : p.Prime) (p2 : p ≠ 2)
+    (hq : q ∈ (p+1).primeFactorsList) : q < p := by
+  have qp := Nat.prime_of_mem_primeFactorsList hq
+  have qd := Nat.dvd_of_mem_primeFactorsList hq
+  have qle := Nat.le_of_dvd (Nat.succ_pos p) qd
+  have non : q ≠ p+1 := by
+    intro h
+    have e := hp.eq_two_or_odd.resolve_left p2
+    have := qp.eq_two_or_odd
+    have := hp.two_le
+    omega
+  have qp' : q ≠ p := by
+    intro h
+    subst q
+    have one : p ∣ 1 := by simpa using (Nat.dvd_add_right (dvd_refl p)).mp qd
+    exact hp.not_dvd_one one
+  omega
+
+private def visitsBase (t p : ℕ) : ℕ :=
+  if h : p.Prime ∧ p ≠ 2 ∧ p ≠ 11 then
+    (if p=t then 1 else 0) + ((p+1).primeFactorsList.attach.map (fun q => visitsBase t q.val)).sum
+  else 0
+termination_by p
+decreasing_by exact small_factor h.1 h.2.1 q.property
+
+def V (t n : ℕ) : ℕ := (n.primeFactorsList.map (visitsBase t)).sum
+
+private theorem Vone (t : ℕ) : V t 1=0 := by simp [V]
+
+private theorem Vmul (t : ℕ) {x y : ℕ} (hx : x≠0) (hy : y≠0) : V t (x*y)=V t x+V t y := by
+  simpa [V] using ((Nat.perm_primeFactorsList_mul hx hy).map (visitsBase t)).sum_eq
+
+private theorem Vprime (t : ℕ) {p : ℕ} (pr : p.Prime) : V t p=visitsBase t p := by simp [V,Nat.primeFactorsList_prime pr]
+
+private theorem Vtwo (t : ℕ) : V t 2=0 := by
+  rw [Vprime t Nat.prime_two]; conv_lhs => rw [visitsBase]
+  simp
+
+private theorem Veleven (t : ℕ) : V t 11=0 := by
+  rw [Vprime t (by decide)]; conv_lhs => rw [visitsBase]
+  simp
+
+private theorem Vordinary (t : ℕ) {p : ℕ} (pr : p.Prime) (p2 : p≠2) (p11 : p≠11) :
+    V t p=(if p=t then 1 else 0)+V t (p+1) := by
+  rw [Vprime t pr]; conv_lhs => rw [visitsBase]
+  simp [pr,p2,p11,V]
+
+private theorem Vpow (t : ℕ) {x : ℕ} (hx : x≠0) (a : ℕ) : V t (x^a)=a*V t x := by
+  induction a with
+  | zero => simp [Vone]
+  | succ e ih => rw [pow_succ,Vmul t (pow_ne_zero _ hx) hx,ih,Nat.succ_mul]
+
+private theorem Vprod (t : ℕ) (P : Finset ℕ) (f : ℕ→ℕ) (h : ∀p∈P,0<f p) : V t (∏p∈P,f p)=∑p∈P,V t (f p) := by
+  induction P using Finset.induction_on with
+  | empty => simp [Vone]
+  | insert i P im ih =>
+    have good : ∀ p∈P,0<f p := fun p pm => h p (Finset.mem_insert_of_mem pm)
+    rw [Finset.prod_insert im,Finset.sum_insert im,Vmul t (h i (Finset.mem_insert_self _ _)).ne' (Finset.prod_pos good).ne',ih good]
+
+private theorem visits_partition {P : Finset ℕ} {a b : ℕ} (t : ℕ)
+    (hp : ∀p∈P,p.Prime ∧ p≠2 ∧ p≠11)
+    (balance : (2^a+1)*(1+11^b)*(∏p∈P,(p+1))=2^(a+1)*11^b*(∏p∈P,p)) :
+    V t (2^a+1)+V t (1+11^b) = if t∈P then 1 else 0 := by
+  have pp : ∀p∈P,0<p := fun p pm => (hp p pm).1.pos
+  have pn : ∀p∈P,0<p+1 := fun p _ => Nat.succ_pos p
+  have eq := congrArg (V t) balance
+  rw [Vmul t (mul_ne_zero (by positivity) (by positivity)) (Finset.prod_pos pn).ne',
+    Vmul t (mul_ne_zero (by positivity) (by positivity)) (Finset.prod_pos pp).ne',
+    Vmul t (by positivity) (by positivity), Vmul t (by positivity) (by positivity),
+    Vprod t P _ pn,Vprod t P _ pp,Vpow t (by decide) (a+1),Vpow t (by decide) b,Vtwo,Veleven] at eq
+  have terms : (∑p∈P,V t p)=(if t∈P then 1 else 0)+∑p∈P,V t (p+1) := by
+    calc (∑p∈P,V t p) = ∑p∈P, ((if p=t then 1 else 0)+V t (p+1)) :=
+          Finset.sum_congr rfl (fun p pm => Vordinary t (hp p pm).1 (hp p pm).2.1 (hp p pm).2.2)
+         _ = _ := by rw [Finset.sum_add_distrib]; simp
+  rw [terms] at eq
+  omega
+
+private def baseWeight (p : ℕ) : ℕ :=
+  if _h : p.Prime ∧ p ≠ 2 ∧ p ≠ 11 then
+    ((p+1).primeFactorsList.attach.map (fun q => baseWeight q.val)).prod
+  else p
+termination_by p
+decreasing_by exact small_factor _h.1 _h.2.1 q.property
+
+private def weight (n : ℕ) : ℕ :=
+  if n = 0 then 0 else (n.primeFactorsList.map baseWeight).prod
+
+private theorem weight_prime {p : ℕ} (hp : p.Prime) : weight p = baseWeight p := by
+  simp [weight,hp.ne_zero,Nat.primeFactorsList_prime hp]
+
+private theorem weight_mul (a b : ℕ) : weight (a*b) = weight a * weight b := by
+  rcases eq_or_ne a 0 with rfl|ha
+  · simp [weight]
+  rcases eq_or_ne b 0 with rfl|hb
+  · simp [weight]
+  simp only [weight, if_neg ha, if_neg hb, if_neg (mul_ne_zero ha hb)]
+  simpa using ((Nat.perm_primeFactorsList_mul ha hb).map baseWeight).prod_eq
+
+def W : ℕ →* ℕ where
+  toFun := weight
+  map_one' := by simp [weight]
+  map_mul' := weight_mul
+
+private theorem ordinary {p : ℕ} (h : p.Prime) (h2 : p≠2) (h11 : p≠11) : W p = W (p+1) := by
+  change weight p = weight (p+1)
+  rw [weight_prime h]
+  conv_lhs => rw [baseWeight]
+  simp [h,h2,h11,weight]
+
+private theorem weight2 : W 2 = 2 := by
+  change weight 2 = 2
+  rw [weight_prime Nat.prime_two]
+  conv_lhs => rw [baseWeight]
+  simp
+
+private theorem weight11 : W 11 = 11 := by
+  change weight 11 = 11
+  rw [weight_prime (by decide)]
+  conv_lhs => rw [baseWeight]
+  simp
+
+theorem prime_weight {p:ℕ} (pr:p.Prime) (p2:p≠2) (p11:p≠11):W p=W (p+1):=ordinary pr p2 p11
+theorem two_weight:W 2=2:=weight2
+theorem eleven_weight:W 11=11:=weight11
+theorem owners_add (p:ℕ) {u v:ℕ} (up:u≠0) (vp:v≠0):V p (u*v)=V p u+V p v:=Vmul p up vp
+
+theorem weight_ge {n : ℕ} (hn : n ≠ 0) : n ≤ W n := by
+  induction n using Nat.strong_induction_on with
+  | h n ih =>
+    by_cases one : n=1
+    · simp [one]
+    by_cases pr : n.Prime
+    · by_cases two : n = 2
+      · simp [two,two_weight]
+      by_cases eleven : n = 11
+      · simp [eleven,eleven_weight]
+      have odd := Nat.odd_iff.mp (pr.odd_of_ne_two two)
+      let k := (n+1)/2
+      have eq : n+1=2*k := by unfold k;omega
+      rw [prime_weight pr two eleven,eq,map_mul,two_weight]
+      have := ih k (by unfold k;omega) (by unfold k;omega)
+      omega
+    obtain ⟨x,y,xs,ys,xy⟩ := (Nat.not_prime_iff_exists_mul_eq (by omega)).mp pr
+    have xp : x≠0 := by intro z;rw [z,zero_mul] at xy;omega
+    have yp : y≠0 := by intro z;rw [z,mul_zero] at xy;omega
+    rw [←xy,map_mul]
+    exact Nat.mul_le_mul (ih x xs xp) (ih y ys yp)
+
+end SeedOwnership1052
+
+namespace PhysicalMassCollision
+open Finset SeedOwnership1052
+
+def ordinary (n:ℕ):Finset ℕ:=(n.primeFactors.erase 2).filter (fun w=>w∉({11}:Finset ℕ))
+private theorem balance {n:ℕ} (hn:Erdos1052.IsUnitaryPerfect n)
+    (hu:∀p:ℕ,p.Prime ∧ p≠2 ∧ p^2∣n ↔ p=11):
+    let a:=padicValNat 2 n
+    let b:=n.factorization 11
+    let P:=ordinary n
+    0<b ∧ (∀p∈P,p.Prime ∧ p≠2 ∧ p≠11) ∧
+      (2^a+1)*(1+11^b)*(∏p∈P,(p+1))=2^(a+1)*11^b*(∏p∈P,p):=by
+  intro a b P
+  obtain ⟨hit,simples⟩:=OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H2_R1.simple_of_unique_repeated hn.2.ne' hu
+  have m11:=Nat.mem_primeFactors.mpr ⟨show Nat.Prime 11 by decide,hit,hn.2.ne'⟩
+  obtain ⟨hp,bal⟩:=OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1.kernel_balance_one hn m11 (by decide) simples
+  rw [Nat.factorization_def n Nat.prime_two] at bal
+  exact ⟨(show Nat.Prime 11 by decide).factorization_pos_of_dvd hn.2.ne' hit,
+    fun p pm=>⟨(hp p pm).1,(hp p pm).2,by simpa only [mem_singleton] using (mem_filter.mp pm).2⟩,bal⟩
+
+end PhysicalMassCollision
+
+namespace ThresholdRepresentative
+open Finset SeedOwnership1052
+
+noncomputable def dyads (n:ℕ):ℕ:=(W n).factorization 2
+noncomputable def mass (F:Finset ℕ) (n:ℕ):ℕ:=
+  n.factorization 11+∑p∈F,((p+1).factorization 11)*V p n
+
+theorem dyads_mul {x y:ℕ} (xp:0<x) (yp:0<y):dyads (x*y)=dyads x+dyads y:=by
+  dsimp [dyads]
+  rw [map_mul,Nat.factorization_mul (xp.trans_le (weight_ge xp.ne')).ne' (yp.trans_le (weight_ge yp.ne')).ne']
+  rfl
+
+private theorem mass_mul (F:Finset ℕ) {x y:ℕ} (xp:0<x) (yp:0<y):mass F (x*y)=mass F x+mass F y:=by
+  simp only [mass,Nat.factorization_mul xp.ne' yp.ne',Finsupp.add_apply,owners_add _ xp.ne' yp.ne',
+    Nat.mul_add,sum_add_distrib]
+  omega
+
+theorem bounded_with (P:Finset ℕ) (t:ℕ) (u:ℕ→ℕ) (u2:u 2=1)
+    (um:∀{x y:ℕ},0<x → 0<y → u (x*y)=u x+u y)
+    (step:∀{p k:ℕ},p.Prime → p≠2 → p≠11 → (p+1).factorization 11<t → p+1=2*k → 0<k → u p=1+u k):
+    let F:=P.filter (fun p=>(p+1).factorization 11<t)
+    ∀n:ℕ,0<n → (∀p∉P,V p n=0) → ∃z:ℤ,(z:ZMod (11^t))=(n:ZMod (11^t)) ∧
+      |z|≤(3:ℤ)^(u n)*11^(mass F n):=by
+  classical
+  intro F
+  have m2:mass F 2=0:=by simp [mass,SeedOwnership1052.Vtwo,Nat.prime_two.factorization]
+  intro n
+  induction n using Nat.strong_induction_on with
+  | h n ih=>
+    intro pos good
+    by_cases one:n=1
+    · subst n;exact ⟨1,by norm_num,by simpa [mass,SeedOwnership1052.Vone] using (one_le_pow₀ (show (1:ℤ)≤3 by decide) (n:=u 1))⟩
+    by_cases pp:n.Prime
+    · by_cases two:n=2
+      · subst n;exact ⟨2,by norm_num,by rw [u2,m2];norm_num⟩
+      by_cases ele:n=11
+      · subst n
+        refine ⟨11,by norm_num,?_⟩
+        have m11:mass F 11=1:=by simp [mass,SeedOwnership1052.Veleven,(show Nat.Prime 11 by decide).factorization_self]
+        rw [m11,pow_one];norm_num;exact one_le_pow₀ (by norm_num)
+      by_cases large:t≤(n+1).factorization 11
+      · have hit:11^t∣n+1:=((show Nat.Prime 11 by decide).pow_dvd_iff_le_factorization (Nat.succ_ne_zero n)).mpr large
+        have eq:=(ZMod.natCast_eq_zero_iff _ _).mpr hit
+        push_cast at eq
+        refine ⟨-1,by push_cast;linear_combination -eq,?_⟩
+        have dy:1≤(3:ℤ)^u n:=one_le_pow₀ (by norm_num)
+        have e:1≤(11:ℤ)^mass F n:=one_le_pow₀ (by norm_num)
+        simpa using (mul_le_mul dy e (by decide) (by positivity))
+      let k:=(n+1)/2
+      have odd:=Nat.odd_iff.mp (pp.odd_of_ne_two two)
+      have form:n+1=2*k:=by dsimp [k];omega
+      have kp:0<k:=by omega
+      have rep (p:ℕ):V p n=(if n=p then 1 else 0)+V p k:=by
+        rw [SeedOwnership1052.Vordinary p pp two ele,form,owners_add _ (by decide) kp.ne',SeedOwnership1052.Vtwo,zero_add]
+      have ng:n∈P:=by by_contra h;have zero:=good n h;rw [rep,if_pos rfl] at zero;omega
+      have entry:n∈F:=mem_filter.mpr ⟨ng,by omega⟩
+      have next (p:ℕ) (pm:p∉P):V p k=0:=by have z:=good p pm;rw [rep] at z;omega
+      obtain ⟨z,modz,size⟩:=ih k (by dsimp [k];omega) kp next
+      have uk:u n=1+u k:=step pp two ele (by omega) form kp
+      have val:(n+1).factorization 11=k.factorization 11:=by
+        rw [form,Nat.factorization_mul (by decide) kp.ne',Finsupp.add_apply]
+        simp [Nat.prime_two.factorization]
+      have s:mass F n=mass F k:=by
+        simp only [mass,pp.factorization,Finsupp.single_eq_of_ne (Ne.symm ele),zero_add,rep,Nat.mul_add,sum_add_distrib]
+        have add:(∑p∈F,(p+1).factorization 11*(if n=p then 1 else 0))=(n+1).factorization 11:=by
+          simp [mul_ite,entry]
+        rw [add,val]
+      have grow:1≤(3:ℤ)^u k*11^mass F k:=by
+        have l:1≤(3:ℤ)^u k:=one_le_pow₀ (by norm_num)
+        have r:1≤(11:ℤ)^mass F k:=one_le_pow₀ (by norm_num)
+        simpa using (mul_le_mul l r (by decide) (by positivity))
+      refine ⟨2*z-1,?_,?_⟩
+      · have eq:=congrArg (fun x:ℕ=>(x:ZMod (11^t))) form
+        push_cast at eq ⊢
+        rw [modz];linear_combination -eq
+      · have bound:=abs_sub_le (2*z) 0 1
+        rw [sub_zero,zero_sub,abs_neg,abs_one,abs_mul,show |(2:ℤ)|=2 by decide] at bound
+        rw [uk,s,pow_add,pow_one];nlinarith only [bound,size,grow]
+    · obtain ⟨x,y,xs,ys,xy⟩:=(Nat.not_prime_iff_exists_mul_eq (by omega)).mp pp
+      have xp:0<x:=by by_contra! h;rw [Nat.eq_zero_of_le_zero h,zero_mul] at xy;omega
+      have yp:0<y:=by by_contra! h;rw [Nat.eq_zero_of_le_zero h,mul_zero] at xy;omega
+      have outside (p:ℕ) (pm:p∉P):V p x=0 ∧ V p y=0:=by
+        have rate:=good p pm;rw [←xy,owners_add _ xp.ne' yp.ne'] at rate;omega
+      obtain ⟨u,uc,ub⟩:=ih x xs xp (fun p pm=>(outside p pm).1)
+      obtain ⟨v,vc,vb⟩:=ih y ys yp (fun p pm=>(outside p pm).2)
+      refine ⟨u*v,by push_cast;rw [uc,vc,←Nat.cast_mul,xy],?_⟩
+      rw [←xy,abs_mul,um xp yp,mass_mul F xp yp,pow_add,pow_add]
+      nlinarith only [mul_le_mul ub vb (abs_nonneg _) (by positivity)]
+
+end ThresholdRepresentative
+
+namespace ThresholdRepresentative
+open Finset SeedOwnership1052
+
+def seen (H:Finset ℕ) (n:ℕ):ℕ:=∑p∈H,V p n
+
+theorem seen_mul (H:Finset ℕ) {x y:ℕ} (xp:0<x) (yp:0<y):seen H (x*y)=seen H x+seen H y:=by
+  simp [seen,owners_add _ xp.ne' yp.ne',sum_add_distrib]
+
+private theorem step_seen (H:Finset ℕ) {p k:ℕ} (pr:p.Prime) (n2:p≠2) (n11:p≠11)
+    (form:p+1=2*k) (kp:0<k):seen H p=(if p∈H then 1 else 0)+seen H k:=by
+  classical
+  simp only [seen,SeedOwnership1052.Vordinary _ pr n2 n11,form,owners_add _ (by decide : 2≠0) kp.ne',
+    SeedOwnership1052.Vtwo,zero_add,sum_add_distrib]
+  simp
+
+private theorem step_dyads {p k:ℕ} (pr:p.Prime) (n2:p≠2) (n11:p≠11)
+    (form:p+1=2*k) (kp:0<k):dyads p=1+dyads k:=by
+  change (W p).factorization 2=_
+  rw [prime_weight pr n2 n11,form]
+  exact (dyads_mul (by decide : 0<2) kp).trans (by rw [dyads,two_weight,Nat.Prime.factorization_self Nat.prime_two])
+
+theorem seen_le (H:Finset ℕ) (n:ℕ) (np:0<n):seen H n≤dyads n:=by
+  induction n using Nat.strong_induction_on with
+  | h n ih=>
+    by_cases one:n=1
+    · subst n;simp [seen,SeedOwnership1052.Vone]
+    by_cases pp:n.Prime
+    · by_cases two:n=2
+      · subst n;simp [seen,SeedOwnership1052.Vtwo]
+      by_cases el:n=11
+      · subst n;simp [seen,SeedOwnership1052.Veleven]
+      let k:=(n+1)/2
+      have od:=Nat.odd_iff.mp (pp.odd_of_ne_two two)
+      have eq:n+1=2*k:=by dsimp [k];omega
+      have kp:0<k:=by omega
+      have smaller:=ih k (by dsimp [k];omega) kp
+      rw [step_seen H pp two el eq kp,step_dyads pp two el eq kp]
+      split_ifs <;> omega
+    · obtain ⟨x,y,xs,ys,xy⟩:=(Nat.not_prime_iff_exists_mul_eq (by omega)).mp pp
+      have xp:0<x:=by by_contra! h;rw [Nat.eq_zero_of_le_zero h,zero_mul] at xy;omega
+      have yp:0<y:=by by_contra! h;rw [Nat.eq_zero_of_le_zero h,mul_zero] at xy;omega
+      rw [←xy,seen_mul H xp yp,dyads_mul xp yp]
+      exact Nat.add_le_add (ih x xs xp) (ih y ys yp)
+
+theorem saved (P:Finset ℕ) (t:ℕ):
+    let F:=P.filter (fun p=>(p+1).factorization 11<t)
+    let H:=P.filter (fun p=>t≤(p+1).factorization 11)
+    ∀n:ℕ,0<n → (∀p∉P,V p n=0) → ∃z:ℤ,(z:ZMod (11^t))=(n:ZMod (11^t)) ∧
+      |z|≤(3:ℤ)^(dyads n-seen H n)*11^(mass F n):=by
+  classical
+  intro F H
+  let u (x:ℕ):=dyads x-seen H x
+  have two:u 2=1:=by simp [u,dyads,two_weight,Nat.Prime.factorization_self Nat.prime_two,seen,SeedOwnership1052.Vtwo]
+  apply bounded_with P t u two
+  · intro x y xp yp
+    dsimp [u];rw [seen_mul H xp yp,dyads_mul xp yp]
+    have xh:=seen_le H x xp
+    have yh:=seen_le H y yp
+    omega
+  · intro p k pp p2 p11 low eq kp
+    dsimp [u];rw [step_seen H pp p2 p11 eq kp,step_dyads pp p2 p11 eq kp]
+    have not:p∉H:=fun h=>Nat.not_le_of_lt low (mem_filter.mp h).2
+    rw [if_neg not,zero_add]
+    have bound:=seen_le H k kp
+    omega
+
+end ThresholdRepresentative
+
+namespace ElevenRootSurplus
+open Finset ThresholdRepresentative SeedOwnership1052
+
+private theorem tight_step (S : Finset ℕ) {p : ℕ} (hp : p.Prime) (p2 : p≠2) (p11 : p≠11)
+    (tight : seen S p=dyads p) :
+    p∈S ∧ seen S ((p+1)/2)=dyads ((p+1)/2) := by
+  let k := (p+1)/2
+  have od := Nat.odd_iff.mp (hp.odd_of_ne_two p2)
+  have eq : p+1=2*k := by dsimp [k]; omega
+  have kp : 0<k := by omega
+  have le := seen_le S k kp
+  rw [ThresholdRepresentative.step_seen S hp p2 p11 eq kp,
+      ThresholdRepresentative.step_dyads hp p2 p11 eq kp] at tight
+  split_ifs at tight with h
+  · exact ⟨h,by change seen S k=dyads k; omega⟩
+  · omega
+
+theorem tight_residues (S : Finset ℕ) (x : ℕ) (xp : 0<x) (tight : seen S x=dyads x) :
+    x%120=1 ∨ x%120=11 := by
+  induction x using Nat.strong_induction_on with
+  | h x ih =>
+    by_cases one : x=1
+    · subst x; decide
+    by_cases pr : x.Prime
+    · by_cases two : x=2
+      · subst x
+        simp [seen,SeedOwnership1052.Vtwo,dyads,two_weight,Nat.Prime.factorization_self Nat.prime_two] at tight
+      by_cases eleven : x=11
+      · subst x; decide
+      let k := (x+1)/2
+      have odd := Nat.odd_iff.mp (pr.odd_of_ne_two two)
+      have eq : x+1=2*k := by dsimp [k]; omega
+      have kp : 0<k := by omega
+      rcases ih k (by dsimp [k];omega) kp (tight_step S pr two eleven tight).2 with a|b
+      · left; omega
+      · have dvd : 3∣x := by omega
+        have := (Nat.prime_dvd_prime_iff_eq Nat.prime_three pr).mp dvd
+        omega
+    · obtain ⟨u,v,ul,vl,uv⟩ := (Nat.not_prime_iff_exists_mul_eq (by omega)).mp pr
+      have up : 0<u := by by_contra! h; rw [Nat.eq_zero_of_le_zero h,zero_mul] at uv; omega
+      have vp : 0<v := by by_contra! h; rw [Nat.eq_zero_of_le_zero h,mul_zero] at uv; omega
+      rw [←uv,seen_mul S up vp,dyads_mul up vp] at tight
+      have lu := seen_le S u up
+      have lv := seen_le S v vp
+      rcases ih u ul up (by omega) with a|a <;> rcases ih v vl vp (by omega) with b|b <;>
+        rw [←uv,Nat.mul_mod,a,b] <;> decide
+
+theorem tight_prime (S : Finset ℕ) {p : ℕ} (pr : p.Prime) (p2 : p≠2) (p11 : p≠11)
+    (tight : seen S p=dyads p) : p∈S ∧ p%240=1 := by
+  obtain ⟨mem,eq⟩ := tight_step S pr p2 p11 tight
+  refine ⟨mem,?_⟩
+  have odd := Nat.odd_iff.mp (pr.odd_of_ne_two p2)
+  rcases tight_residues S ((p+1)/2) (by omega) eq with a|b
+  · omega
+  · have dvd : 3∣p := by omega
+    have := (Nat.prime_dvd_prime_iff_eq Nat.prime_three pr).mp dvd
+    omega
+
+private theorem no_root {p b : ℕ} (pr : p.Prime) (pay : 11∣p+1) (eff : p%8=1)
+    (hb : b%4=2) (root : p∣11^b+1) : False := by
+  let _ : Fact p.Prime := ⟨pr⟩
+  let _ : Fact (Nat.Prime 11) := ⟨by decide⟩
+  have ps : p%4=1 := by omega
+  have ns : ¬ IsSquare ((11:ℕ):ZMod p) := by
+    rw [ZMod.exists_sq_eq_prime_iff_of_mod_four_eq_one (p:=p) (q:=11) ps (by decide)]
+    rw [←ZMod.natCast_mod p 11,show p%11=10 by omega]
+    decide +kernel
+  have nz : ((11:ℕ):ZMod p)≠0 := by
+    intro z
+    have eq := (Nat.prime_dvd_prime_iff_eq pr (by decide : Nat.Prime 11)).mp ((ZMod.natCast_eq_zero_iff _ _).mp z)
+    omega
+  have neg := (ZMod.pow_div_two_eq_neg_one_or_one p nz).resolve_left (fun h=> ns ((ZMod.euler_criterion p nz).mpr h))
+  have zero := (ZMod.natCast_eq_zero_iff _ _).mpr root
+  push_cast at zero
+  have endp := eq_neg_of_add_eq_zero_left zero
+  have loop : (11:ZMod p)^(2*b)=1 := by rw [mul_comm,pow_mul,endp]; norm_num
+  have odd : Odd (b/2) := Nat.odd_iff.mpr (by omega)
+  have ex : p/2*(b/2)=(2*b)*(p/8) := by
+    have e : p/2=4*(p/8) := by omega
+    have f : b=2*(b/2) := by omega
+    conv_rhs => rw [f]
+    rw [e]; ring
+  have impossible : (-1:ZMod p)=1 := calc
+    _ = (((11:ℕ):ZMod p)^(p/2))^(b/2) := by rw [neg,odd.neg_one_pow]
+    _ = ((11:ZMod p)^(2*b))^(p/8) := by norm_cast; rw [←pow_mul,ex,pow_mul]
+    _ = 1 := by rw [loop,one_pow]
+  have vanish : ((2:ℕ):ZMod p)=0 := by change (2:ZMod p)=0; linear_combination -impossible
+  have pd := (ZMod.natCast_eq_zero_iff _ _).mp vanish
+  have := (Nat.prime_dvd_prime_iff_eq pr Nat.prime_two).mp pd
+  omega
+
+theorem root_cost (S : Finset ℕ) (pays : ∀w∈S, 11∣w+1) {q b : ℕ}
+    (qp : q.Prime) (q2 : q≠2) (hb : b%4=2) (root : q∣11^b+1) :
+    seen S q+1≤dyads q := by
+  have q11 : q≠11 := by
+    rintro rfl
+    have e : 11∣11^b := dvd_pow_self _ (by omega)
+    omega
+  by_contra! denied
+  have le := seen_le S q qp.pos
+  obtain ⟨mem,res⟩ := tight_prime S qp q2 q11 (by omega)
+  exact no_root qp (pays q mem) (by omega) hb root
+
+end ElevenRootSurplus
+
+namespace ElevenOrderBlocks
+open Finset SeedOwnership1052
+
+def seed (m:ℕ):ℕ:=121^m+1
+noncomputable def block (m d:ℕ):ℕ:=∏q∈(seed m).primeFactors.filter (fun q=>orderOf (-121:ZMod q)=d),q
+
+theorem positive (m d:ℕ):0<block m d:=prod_pos (fun _ qm=>(Nat.prime_of_mem_primeFactors (mem_filter.mp qm).1).pos)
+
+private theorem ord {q d:ℕ} (od:Odd d):orderOf (-121:ZMod q)∣d ↔ q∣seed d:=by
+  rw [orderOf_dvd_iff_pow_eq_one,od.neg_pow,seed,←ZMod.natCast_eq_zero_iff]
+  push_cast
+  constructor <;> intro h <;> linear_combination -h
+
+theorem nested {m t:ℕ} (ko:Odd m):seed t∣seed (t*m):=by
+  simpa only [seed,pow_mul,one_pow] using ko.nat_add_dvd_pow_add_pow (x:=121^t) (y:=1)
+
+theorem split {m t:ℕ} (mo:Odd m) (sq:Squarefree (seed m)) (tm:t∣m):
+    (∏e∈t.divisors,block m e)=seed t:=by
+  classical
+  obtain ⟨k,eq⟩:=tm
+  have od:=Nat.odd_mul.mp (eq ▸ mo)
+  have into:seed t∣seed m:=eq ▸ nested od.2
+  let f (q:ℕ):=orderOf (-121:ZMod q)
+  have fibers:(seed m).primeFactors.filter (fun q=>f q∈t.divisors)=(seed t).primeFactors:=by
+    ext p;constructor
+    · intro pm;obtain ⟨pf,fd⟩:=mem_filter.mp pm
+      exact Nat.mem_primeFactors.mpr ⟨Nat.prime_of_mem_primeFactors pf,(ord od.1).mp (Nat.mem_divisors.mp fd).1,Nat.succ_ne_zero _⟩
+    · intro pm;obtain ⟨pp,pd,_⟩:=Nat.mem_primeFactors.mp pm
+      exact mem_filter.mpr ⟨Nat.mem_primeFactors.mpr ⟨pp,pd.trans into,Nat.succ_ne_zero _⟩,
+        Nat.mem_divisors.mpr ⟨(ord od.1).mpr pd,od.1.pos.ne'⟩⟩
+  change (∏e∈t.divisors,∏q∈(seed m).primeFactors.filter (fun q=>f q=e),q)=seed t
+  rw [prod_fiberwise_eq_prod_filter,fibers,Nat.prod_primeFactors_of_squarefree (sq.squarefree_of_dvd into)]
+
+theorem layer {m p k:ℕ} (mo:Odd m) (sq:Squarefree (seed m)) (pp:p.Prime) (hit:p^(k+1)∣m):
+    seed (p^k)*block m (p^(k+1))=seed (p^(k+1)):=by
+  have n0:=(split mo sq ((pow_dvd_pow p (Nat.le_succ k)).trans hit))
+  have n1:=split mo sq hit
+  rw [Nat.prod_divisors_prime_pow pp] at n0 n1
+  rw [prod_range_succ,n0] at n1
+  exact n1
+
+end ElevenOrderBlocks
+
+namespace ElevenRootSurplus
+open Finset SeedOwnership1052 ThresholdRepresentative
+
+noncomputable def excess (S : Finset ℕ) (x : ℕ) := dyads x - seen S x
+
+theorem excess_mul (S : Finset ℕ) {x y : ℕ} (xp : 0<x) (yp : 0<y) :
+    excess S (x*y)=excess S x+excess S y := by
+  rw [excess,dyads_mul xp yp,seen_mul S xp yp]
+  have a:=seen_le S x xp
+  have b:=seen_le S y yp
+  dsimp [excess]
+  omega
+
+private theorem excess_dvd (S : Finset ℕ) {x y : ℕ} (yp:0<y) (dv:x∣y):excess S x≤excess S y:=by
+  obtain ⟨z,rfl⟩:=dv
+  rw [excess_mul S (Nat.pos_of_mul_pos_right yp) (Nat.pos_of_mul_pos_left yp)]
+  omega
+
+end ElevenRootSurplus
+
+namespace DoubleExponentCardinality
+open Finset
+open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1 (facts prime_dvd_prime_pow kernel_balance_one S_sq five_dvd_two_pow_add_one prod_eq_two_mul two_dvd_of_isUnitaryPerfect)
+open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H2_R1 (simple_of_unique_repeated)
+open Polynomial
+private theorem factor_at {M m d : ℕ} (hd : d∣m) (lt : d < m) :
+    ((M:ℤ)^d-1)*((cyclotomic m ℤ).eval (M:ℤ)) ∣ (M:ℤ)^m-1 := by
+  have h := X_pow_sub_one_mul_cyclotomic_dvd_X_pow_sub_one_of_dvd ℤ (Nat.mem_properDivisors.mpr ⟨hd,lt⟩)
+  simpa using map_dvd (evalRingHom (M:ℤ)) h
+
+private theorem primitive_squarefree {M m : ℕ} (big : 4≤M) (odd : Odd m) (mm : 1 < m)
+    (sf : Squarefree (M^m+1)) : ∃ p : ℕ, p.Prime ∧ p≠2 ∧ p∣M^m+1 ∧ orderOf (-(M:ZMod p))=m := by
+  classical
+  let C := (cyclotomic (2*m) ℤ).eval (M:ℤ)
+  let B := M^m
+  have bg : 1 < B := Nat.one_lt_pow (by omega) (by omega)
+  have cg := sub_one_lt_natAbs_cyclotomic_eval (q:=M) (n:=2*m) (by omega) (by omega)
+  have cl : 2 < C.natAbs := by dsimp [C]; omega
+  have natB : (B:ℤ)=(M:ℤ)^m := by simp [B]
+  have fac := factor_at (M:=M) (m:=2*m) (d:=m) (dvd_mul_left m 2) (by omega)
+  have facEq : (M:ℤ)^(2*m)-1=((B:ℤ)-1)*((B:ℤ)+1) := by rw [natB,Nat.mul_comm 2 m,pow_mul]; ring
+  have old : ((B:ℤ)-1)≠0 := by omega
+  change ((M:ℤ)^m-1)*C ∣ (M:ℤ)^(2*m)-1 at fac
+  rw [←natB,facEq] at fac
+  obtain ⟨w,hw⟩ := fac
+  have cdz : C∣(B:ℤ)+1 := ⟨w,mul_left_cancel₀ old (by simpa [mul_assoc] using hw)⟩
+  have cd : C.natAbs∣B+1 := by
+    have z : C∣((B+1:ℕ):ℤ) := by exact_mod_cast cdz
+    simpa only [Int.natAbs_natCast] using Int.natAbs_dvd_natAbs.mpr z
+  have oddprime : ∃ p∈C.natAbs.primeFactors, p≠2 := by
+    by_contra! fail
+    have sub : C.natAbs.primeFactors⊆{2} := by intro p hp; exact mem_singleton.mpr (fail p hp)
+    have dv := Finset.prod_dvd_prod_of_subset C.natAbs.primeFactors {2} (fun x => x) sub
+    rw [Nat.prod_primeFactors_of_squarefree (sf.squarefree_of_dvd cd)] at dv
+    have lim := Nat.le_of_dvd (by decide : 0<2) (by simpa using dv : C.natAbs∣2)
+    omega
+  obtain ⟨p,pm,ne⟩ := oddprime
+  have pp := Nat.prime_of_mem_primeFactors pm
+  have pc := Nat.dvd_of_mem_primeFactors pm
+  have pd := pc.trans cd
+  have test (j : ℕ) (od : Odd j) : (-(M:ZMod p))^j=1 ↔ p∣M^j+1 := by
+    rw [od.neg_pow,←ZMod.natCast_eq_zero_iff]; push_cast
+    constructor <;> intro h <;> linear_combination -h
+  let k := orderOf (-(M:ZMod p))
+  have km : k∣m := orderOf_dvd_iff_pow_eq_one.mpr ((test m odd).mpr pd)
+  refine ⟨p,pp,ne,pd,?_⟩
+  change k=m
+  by_contra unequal
+  have lt : k < m := lt_of_le_of_ne (Nat.le_of_dvd (by omega) km) unequal
+  have small := (test k (odd.of_dvd_nat km)).mp (pow_orderOf_eq_one _)
+  have smallz : (p:ℤ)∣(M:ℤ)^k+1 := by exact_mod_cast small
+  have fact2 := factor_at (M:=M) (mul_dvd_mul_left 2 km) (by omega : 2*k < 2*m)
+  have lp : (p:ℤ)∣(M:ℤ)^(2*k)-1 := by
+    have eq : (M:ℤ)^(2*k)-1=((M:ℤ)^k-1)*((M:ℤ)^k+1) := by rw [Nat.mul_comm 2 k,pow_mul]; ring
+    rw [eq]; exact smallz.mul_left _
+  have pcz : (p:ℤ)∣C := Int.natAbs_dvd_natAbs.mp (by simpa using pc)
+  have two := (mul_dvd_mul lp pcz).trans fact2
+  rw [facEq] at two
+  have nb : ((B-1:ℕ):ℤ)=(B:ℤ)-1 := by rw [Nat.cast_sub (by omega : 1≤B)]; norm_num
+  rw [←nb] at two
+  have powdiv : p^2∣(B-1)*(B+1) := by simpa [pow_two] using (show p*p∣(B-1)*(B+1) by exact_mod_cast two)
+  have no : ¬p∣B-1 := by
+    intro h
+    have div := Nat.dvd_sub pd h
+    have p2 : p∣2 := by simpa [show B+1-(B-1)=2 by omega] using div
+    exact ne ((Nat.prime_dvd_prime_iff_eq pp Nat.prime_two).mp p2)
+  have cop := (pp.coprime_iff_not_dvd.mpr no).pow_left 2
+  exact (Nat.squarefree_iff_prime_squarefree.mp sf) p pp (by simpa [pow_two] using cop.dvd_of_dvd_mul_left powdiv)
+
+private theorem seeds_sf {n : ℕ} (hn : Erdos1052.IsUnitaryPerfect n)
+    (hu : ∀ p : ℕ, p.Prime ∧ p≠2 ∧ p^2∣n ↔ p=11) (ha : padicValNat 2 n%4=2)
+    (he : n.factorization 11%4=2) : Squarefree (2^padicValNat 2 n+1) ∧ Squarefree (11^(n.factorization 11)+1) := by
+  let a := padicValNat 2 n
+  let b := n.factorization 11
+  obtain ⟨h11,simples⟩ := simple_of_unique_repeated hn.2.ne' hu
+  have mem11 := Nat.mem_primeFactors.mpr ⟨show Nat.Prime 11 by decide,h11,hn.2.ne'⟩
+  obtain ⟨hP,E⟩ := kernel_balance_one hn mem11 (by decide) simples
+  rw [Nat.factorization_def n Nat.prime_two] at E
+  have roots := prime_dvd_prime_pow (z:=11) (e:=n.factorization 11) (by decide)
+  have ae : a=(a/2)*2 := by dsimp [a]; omega
+  have be : b=(b/2)*2 := by dsimp [b]; omega
+  have bp : 0<b := by dsimp [b]; omega
+  have ap : 0<a := by dsimp [a]; omega
+  have nod (c : ℕ) : ¬11∣c^2+1 := by
+    intro h
+    have z := (ZMod.natCast_eq_zero_iff (c^2+1) 11).mpr h
+    push_cast at z
+    have S : (c:ZMod 11)^2=-1 := by linear_combination z
+    let _ : Fact (Nat.Prime 11) := ⟨by decide⟩
+    exact (ZMod.mod_four_ne_three_of_sq_eq_neg_one S) (by decide)
+  have noB : ¬11∣2^a+1 := by rw [ae,pow_mul]; apply nod
+  have noE : ¬11∣11^b+1 := by rw [be,pow_mul]; apply nod
+  constructor
+  · apply Nat.squarefree_iff_prime_squarefree.mpr
+    intro p pp sq
+    change p*p∣2^a+1 at sq
+    have pr := (dvd_mul_right p p).trans sq
+    have two : p≠2 := by
+      rintro rfl
+      have e : 2∣2^a := dvd_pow_self 2 ap.ne'
+      omega
+    have ne11 : p∉({11}:Finset ℕ) := fun h => noB (mem_singleton.mp h ▸ pr)
+    exact S_sq hP roots E pp two ne11 ((sq.mul_right _).mul_right _)
+  · apply Nat.squarefree_iff_prime_squarefree.mpr
+    intro p pp sq
+    change p*p∣11^b+1 at sq
+    have pr := (dvd_mul_right p p).trans sq
+    have two : p≠2 := by
+      rintro rfl
+      have mod4 : (11^b)%4=1 := by rw [be,Nat.mul_comm,pow_mul,Nat.pow_mod]; norm_num
+      omega
+    have ne11 : p∉({11}:Finset ℕ) := fun h => noE (mem_singleton.mp h ▸ pr)
+    have sq' : p*p∣1+11^n.factorization 11 := by simpa [add_comm,b] using sq
+    exact S_sq hP roots E pp two ne11 ((sq'.mul_left _).mul_right _)
+
+private theorem lift_square_seed {M a k : ℕ} (ha : a%4=2) (kd : k∣a/2) :
+    (M^2)^k+1∣M^a+1 := by
+  obtain ⟨w,hw⟩ := kd
+  have ow := (Nat.odd_mul.mp (show Odd (k*w) by rw [←hw]; exact Nat.odd_iff.mpr (by omega))).2
+  have ae : a=2*(k*w) := by omega
+  simpa [ae,pow_mul] using ow.nat_add_dvd_pow_add_pow ((M^2)^k) 1
+
+end DoubleExponentCardinality
+
+namespace Clip257
+open Finset
+
+theorem packed {α : Type*} (s : Finset α) (f : α → ℕ) (B : ℕ)
+    (step : ∀ x ∈ s, f x ≤ B + ∑ y ∈ s with f y < f x, f y) :
+    B + ∑ y ∈ s, f y ≤ B * 2^s.card := by
+  classical
+  induction s using Finset.strongInductionOn with
+  | _ s ih =>
+    rcases s.eq_empty_or_nonempty with h|h
+    · simp [h]
+    obtain ⟨a,ha,top⟩ := s.exists_max_image f h
+    have sub (x : α) (hx : x ∈ s) :
+        (s.filter fun y => f y < f x) ⊆ s.erase a := by
+      intro y hy
+      obtain ⟨mem,lt⟩ := mem_filter.mp hy
+      exact mem_erase.mpr ⟨fun eq => (lt.trans_le (top x hx)).ne (congrArg f eq),mem⟩
+    have old : B + ∑ y ∈ s.erase a, f y ≤ B * 2^(s.erase a).card := by
+      apply ih _ (erase_ssubset ha)
+      intro x hx
+      have m := (mem_erase.mp hx).2
+      have e : (s.erase a).filter (fun y => f y < f x) = s.filter (fun y => f y < f x) := by
+        ext y
+        exact ⟨fun q => mem_filter.mpr ⟨(mem_erase.mp (mem_filter.mp q).1).2,(mem_filter.mp q).2⟩,
+          fun q => mem_filter.mpr ⟨sub x m q,(mem_filter.mp q).2⟩⟩
+      rw [e]
+      exact step x m
+    have extra := (step a ha).trans (Nat.add_le_add_left
+      (sum_le_sum_of_subset_of_nonneg (sub a ha) (fun _ _ _ => Nat.zero_le _)) B)
+    have ce : s.card = (s.erase a).card + 1 := by
+      rw [card_erase_of_mem ha]
+      have e := card_pos.mpr h
+      omega
+    rw [ce,pow_succ,←mul_assoc,←sum_erase_add _ _ ha]
+    omega
+
+end Clip257
+
+namespace Clip257
+open Finset
+
+theorem cap {D C : ℕ} (T H : Finset ℕ) (g h : ℕ → ℕ)
+    (step : ∀ N ≤ D, N ≤ C + (∑ x ∈ T, if g x < N then g x else 0) +
+      (∑ x ∈ H, if h x < N then h x else 0)) :
+    D ≤ C * 2^(T.card + H.card) := by
+  let s := T.disjSum H
+  let w : ℕ ⊕ ℕ → ℕ := Sum.elim g h
+  let f := fun x => min D (w x)
+  have cut : ∀ N ≤ D, N ≤ C + ∑ x ∈ s with f x < N, f x := by
+    intro N hn
+    rw [sum_filter]
+    have eq : ∀ x, (if f x < N then f x else 0) = if w x < N then w x else 0 := by
+      intro x; unfold f; split_ifs <;> omega
+    simp_rw [eq]
+    unfold s
+    rw [sum_disjSum,← add_assoc]
+    exact step N hn
+  have pay := packed s f C (fun x _ => cut _ (min_le_left ..))
+  have last := le_trans (cut D le_rfl) (Nat.add_le_add_left
+      (sum_le_sum_of_subset_of_nonneg (f:=f) (filter_subset _ _) (by intros;omega)) C)
+  have sc : s.card = T.card + H.card := card_disjSum ..
+  rw [←sc]
+  exact last.trans pay
+
+end Clip257
+
+namespace Exponent11
+open Finset
+
+def Prefix (A F : ℤ) (α D : ℕ) : Prop :=
+  |A| ≤ 2*11^α ∧ ∀ N : ℕ, 0 < N → N ≤ D →
+  ∃ c : ℤ, (c : ZMod (11^N)) = (↑(A*F) : ZMod (11^N)) ∧
+    |c| ≤ 11^(N-1) ∧ ¬ A ∣ c
+
+theorem narrow {A F : ℤ} {α D N M : ℕ} (pre : Prefix A F α D)
+    (hn : 0 < N) (le : N ≤ D) {z : ℤ}
+    (hz : (z : ZMod (11^N)) = (F : ZMod (11^N))) (sz : |z| ≤ 11^M) :
+    N ≤ α + M := by
+  obtain ⟨c, hc, sc, nd⟩ := pre.2 N hn le
+  have cong : (↑(A*z-c) : ZMod (11^N)) = 0 := by
+    rw [Int.cast_sub, Int.cast_mul, hz, hc, Int.cast_mul, sub_self]
+  have dv : (11:ℤ)^N ∣ A*z-c := by
+    exact_mod_cast (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp cong
+  have nz : A*z-c ≠ 0 := by
+    intro e
+    exact nd ⟨z, (sub_eq_zero.mp e).symm⟩
+  have ad : (11:ℤ)^N ∣ |A*z-c| := by
+    rcases le_total 0 (A*z-c) with h|h
+    · rwa [abs_of_nonneg h]
+    · rwa [abs_of_nonpos h,dvd_neg]
+  have low := Int.le_of_dvd (abs_pos.mpr nz) ad
+  have bound : |A*z-c| ≤ (2*11^α)*11^M + 11^(N-1) := by
+    apply (abs_sub _ _).trans
+    rw [abs_mul]
+    exact add_le_add (mul_le_mul pre.1 sz (abs_nonneg _) (by positivity)) sc
+  by_contra! bad
+  have high : (11:ℤ)^(α+M) ≤ 11^(N-1) :=
+    pow_le_pow_right₀ (by decide) (by omega)
+  rw [mul_assoc, ← pow_add] at bound
+  rw [show N = N-1+1 by omega, pow_succ] at low
+  have hp : (0:ℤ) < 11^(N-1) := by positivity
+  linarith
+
+theorem absorb (α r : ℕ) (ha : 2 ≤ α) (hr : 1 ≤ r) :
+    α + r + 1 ≤ α * 2^r := by
+  induction r, hr using Nat.le_induction with
+  | base => simp; omega
+  | succ r hr ih => rw [pow_succ, ← mul_assoc]; omega
+
+theorem cost {A F : ℤ} {α p t : ℕ} (ha : 2 ≤ α) (pre : Prefix A F α (p*α))
+    (S : Finset ℕ) (v : ℕ → ℕ) (hs : S.card < t)
+    (rep : ∀ N : ℕ, 0 < N → N ≤ p*α →
+      ∃ z : ℤ, (z : ZMod (11^N)) = (F : ZMod (11^N)) ∧
+        |z| ≤ 11^((t-S.card) + ∑ x ∈ S, if v x < N then v x+1 else 0)) :
+    p < 2^t := by
+  have step : ∀ N ≤ p*α+1, N ≤ α+(t-S.card)+1 +
+      (∑ x ∈ S, if v x+1 < N then v x+1 else 0) +
+      (∑ x ∈ (∅ : Finset ℕ), if x < N then x else 0) := by
+    intro N le
+    rw [sum_empty, add_zero]
+    by_cases hN : N ≤ 1
+    · omega
+    obtain ⟨z,hz,sz⟩ := rep (N-1) (by omega) (by omega)
+    have h := narrow pre (by omega : 0 < N-1) (by omega) hz sz
+    have eq (x : ℕ) : v x + 1 < N ↔ v x < N-1 := by omega
+    simp_rw [eq]
+    omega
+  have bound := Clip257.cap S ∅ (fun x => v x + 1) (fun x => x) step
+  rw [card_empty,add_zero] at bound
+  have fin := bound.trans (Nat.mul_le_mul_right _ (absorb α (t-S.card) ha (by omega)))
+  rw [mul_assoc,← pow_add,Nat.sub_add_cancel hs.le] at fin
+  exact lt_of_not_ge fun bad => by
+    have := Nat.mul_le_mul_left α bad
+    rw [mul_comm α p] at this
+    omega
+
+end Exponent11
+
+namespace Exponent11
+open Finset
+
+private theorem terms {x : ℤ} (hx : 1 ≤ x) (h : ℕ) (hp : 0 < h) :
+    ∃ c : ℤ, (x+1)*c=1-(-x)^h ∧ |c| ≤ x^(h-1) := by
+  have d : x+1 ∣ 1-(-x)^h := by
+    obtain ⟨c,hc⟩ := sub_dvd_pow_sub_pow (-x) 1 h
+    rw [one_pow] at hc
+    exact ⟨c,by linear_combination -hc⟩
+  obtain ⟨c,hc⟩ := d
+  refine ⟨c,hc.symm,?_⟩
+  apply le_of_mul_le_mul_left _ (show 0 < x+1 by omega)
+  calc
+    _ = |(x+1)*c| := by rw [abs_mul,abs_of_pos (show 0 < x+1 by omega)]
+    _ ≤ |(1:ℤ)|+|(-x)^h| := by rw [←hc];exact abs_sub _ _
+    _ = 1+x^(h-1)*x := by
+      rw [abs_one,abs_pow,abs_neg,abs_of_pos (show 0 < x by omega)]
+      congr 1
+      rw [←pow_succ, Nat.sub_add_cancel hp]
+    _ ≤ _ := by nlinarith only [one_le_pow₀ hx (n:=h-1)]
+
+private theorem nonzero {X : ℤ} {A p q h : ℕ}
+    (big : 0 < X+1) (small : X+1 < A)
+    (base : (X+1)*A=1-(-X)^q)
+    (cop : q.Coprime (p*h)) {c : ℤ} (e : (X^p+1)*c=1-(-X)^(p*h)) :
+    ¬ (A:ℤ) ∣ c := by
+  intro bad
+  have van : ((A:ℤ) : ZMod A) = 0 := by simp
+  have fst : ((-X:ℤ) : ZMod A)^q = 1 := by
+    have h := congrArg (Int.cast : ℤ → ZMod A) base
+    rw [Int.cast_mul,van,mul_zero,Int.cast_sub,Int.cast_one,Int.cast_pow] at h
+    exact (sub_eq_zero.mp h.symm).symm
+  have snd : ((-X:ℤ) : ZMod A)^(p*h) = 1 := by
+    have z : (c : ZMod A) = 0 := (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mpr bad
+    have h := congrArg (Int.cast : ℤ → ZMod A) e
+    rw [Int.cast_mul,z,mul_zero,Int.cast_sub,Int.cast_one,Int.cast_pow] at h
+    exact (sub_eq_zero.mp h.symm).symm
+  have one := Nat.dvd_gcd (orderOf_dvd_of_pow_eq_one fst) (orderOf_dvd_of_pow_eq_one snd)
+  rw [cop.gcd_eq_one] at one
+  have eq := orderOf_dvd_iff_pow_eq_one.mp one
+  rw [pow_one,Int.cast_neg] at eq
+  have zz : ((↑(X+1)) : ZMod A) = 0 := by
+    rw [Int.cast_add,Int.cast_one,←eq,add_neg_cancel]
+  exact (not_le.mpr small) (Int.le_of_dvd big ((ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp zz))
+
+private theorem prefix_eq {R : Type} [CommRing R] {y z w : R} {q h : ℕ}
+    (d : h ≤ q) (zero : (-y)^h = 0)
+    (l : (y+1)*z=1-(-y)^h) (r : (y+1)*w=1-(-y)^q) :
+    z = w := by
+  have zq : (-y)^q = 0 := by
+    rw [←Nat.add_sub_of_le d, pow_add,zero,zero_mul]
+  rw [zero] at l
+  rw [zq] at r
+  have step : (-y)*(z-w)=z-w := by linear_combination r-l
+  have step' (k : ℕ) : (-y)^k*(z-w)=z-w := by
+    induction k with
+    | zero => simp
+    | succ k ih => rw [pow_succ,mul_assoc,step,ih]
+  have eq := step' h
+  rw [zero,zero_mul] at eq
+  exact sub_eq_zero.mp eq.symm
+
+theorem prefixPair {A p q D : ℕ} {F : ℤ} (p0 : 0 < p) (qpr : Nat.Prime q)
+    (cop : q.Coprime p) (po : Odd p) (qo : Odd q) (D0 : 2 ≤ D)
+    (base : ((11:ℤ)^D+1)*A=((11:ℤ)^D)^q+1)
+    (corner : (((11:ℤ)^D)^p+1)*(A*F)=(((11:ℤ)^D)^p)^q+1) :
+    Prefix A F (D*(q-1)) (p*(D*(q-1))) := by
+  let X : ℤ := (11:ℤ)^D
+  change (X+1)*A=X^q+1 at base
+  change (X^p+1)*(A*F)=(X^p)^q+1 at corner
+  have lo : (121:ℤ) ≤ X := pow_le_pow_right₀ (by decide : (1:ℤ) ≤ 11) D0
+  have q3 : 3 ≤ q := by have := qpr.two_le; have := Nat.odd_iff.mp qo; omega
+  have u : X+1 < A := by
+    have large := pow_le_pow_right₀ (by omega : (1:ℤ) ≤ X) q3
+    have basic : (X+1)*(X+1) < X^3+1 := by
+      nlinarith only [lo,mul_nonneg (sub_nonneg.mpr lo) (sq_nonneg X),sq_nonneg (X-1)]
+    exact lt_of_mul_lt_mul_left (a:=X+1) (by rw [base];omega) (by omega)
+  constructor
+  · rw [abs_of_nonneg (by omega : (0:ℤ) ≤ A),pow_mul]
+    change (A:ℤ) ≤ 2*X^(q-1)
+    have xq : X^q=X^(q-1)*X := by rw [←pow_succ,Nat.sub_add_cancel (by omega : 1 ≤ q)]
+    rw [xq] at base
+    apply le_of_mul_le_mul_left _ (show 0 < X+1 by omega)
+    nlinarith only [base, one_le_pow₀ (by omega : (1:ℤ) ≤ X) (n:=q-1),
+      mul_nonneg (by omega : 0 ≤ X) (by positivity : 0 ≤ X^(q-1))]
+  intro N N0 Nr
+  let k := (N-1)/(D*p)+1
+  have dp : 0 < D*p := Nat.mul_pos (by omega) p0
+  have k0 : 0 < k := Nat.succ_pos _
+  have kn : D*p*(k-1) ≤ N-1 := by
+    unfold k; rw [Nat.add_sub_cancel];exact Nat.mul_div_le _ _
+  have nk : N ≤ D*p*k := by
+    unfold k
+    have h := Nat.lt_mul_div_succ (N-1) dp
+    omega
+  have kq : k < q := by
+    have l : D*p*(k-1) < D*p*(q-1) :=
+      calc
+        _ ≤ N-1 := kn
+        _ < N := by omega
+        _ ≤ _ := by simpa only [mul_assoc,mul_left_comm,mul_comm] using Nr
+    have := Nat.lt_of_mul_lt_mul_left l
+    omega
+  obtain ⟨c,e,b⟩ := terms (one_le_pow₀ (by omega : (1:ℤ) ≤ X) (n:=p)) k k0
+  refine ⟨c,?_,?_,?_⟩
+  · have z : (-(↑(X^p) : ZMod (11^N)))^k = 0 := by
+      have e : ((↑(X^p) : ZMod (11^N)))^k = 0 := by
+        rw [←Int.cast_pow]
+        have dvd : (11:ℤ)^N ∣ (X^p)^k := by
+          unfold X
+          rw [←pow_mul,←pow_mul]
+          exact pow_dvd_pow 11 (by rwa [←mul_assoc])
+        apply (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mpr
+        exact_mod_cast dvd
+      rw [neg_pow,e,mul_zero]
+    apply prefix_eq kq.le z
+    · have hw := congrArg (Int.cast : ℤ → ZMod (11^N)) e
+      rwa [Int.cast_mul,Int.cast_add,Int.cast_one,Int.cast_sub,Int.cast_one,
+        Int.cast_pow (-_), Int.cast_neg] at hw
+    · rw [qo.neg_pow,sub_neg_eq_add,add_comm (1:ZMod (11^N))]
+      have hw := congrArg (Int.cast : ℤ → ZMod (11^N)) corner
+      rwa [Int.cast_mul,Int.cast_add,Int.cast_one,Int.cast_add,Int.cast_one,Int.cast_pow (X^p)] at hw
+  · apply b.trans
+    unfold X
+    rw [←pow_mul,←pow_mul]
+    exact pow_le_pow_right₀ (by decide) (by rwa [←mul_assoc])
+  · apply nonzero (by omega : 0 < X+1) u (q:=q) (p:=p) (h:=k)
+    · rw [qo.neg_pow,sub_neg_eq_add,add_comm (1:ℤ)];exact base
+    · exact cop.mul_right (qpr.coprime_iff_not_dvd.mpr (Nat.not_dvd_of_pos_of_lt k0 kq))
+    · rw [pow_mul,po.neg_pow];exact e
+
+theorem prefixSingle {p D : ℕ} {F : ℤ}
+    (base : ((11:ℤ)^D+1)*F=11^(p*D)+1) :
+    Prefix ((11:ℤ)^D+1) F D (p*D) := by
+  have lo : (1:ℤ) ≤ 11^D := one_le_pow₀ (by decide)
+  constructor
+  · rw [abs_of_pos (by omega : 0 < (11:ℤ)^D+1)];omega
+  intro N _ le
+  refine ⟨1,?_,?_,?_⟩
+  · have h : (↑((11:ℤ)^(p*D)) : ZMod (11^N)) = 0 := by
+      apply (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mpr
+      exact_mod_cast (pow_dvd_pow (11:ℤ) le)
+    rw [base,Int.cast_add,h,zero_add]
+  · rw [abs_one]; exact one_le_pow₀ (by decide)
+  · exact fun bad => by have := Int.le_of_dvd (by decide : (0:ℤ) < 1) bad; omega
+
+end Exponent11
+
+/- Disjoint costs on all prime-power and mixed two-prime order layers of the eleven seed. -/
+
+namespace Exponent11
+open Finset SeedOwnership1052 ThresholdRepresentative ElevenRootSurplus
+
+theorem physical {n F α p : ℕ} {A : ℤ}
+    (hn : Erdos1052.IsUnitaryPerfect n)
+    (hu : ∀ z : ℕ, z.Prime ∧ z ≠ 2 ∧ z^2 ∣ n ↔ z = 11)
+    (hb : n.factorization 11 % 4 = 2)
+    (fp : 1 < F) (fd : F ∣ 11^(n.factorization 11)+1)
+    (ha : 2 ≤ α) (pre : Prefix A F α (p*α)) :
+    p < 2^(dyads F) := by
+  classical
+  let v := fun x : ℕ => (x+1).factorization 11
+  let U := (PhysicalMassCollision.ordinary n).filter (fun y => V y F = 1)
+  let S := U.filter (fun y => 0 < v y)
+  have pos : 0 < F := by omega
+  have pay (x : ℕ) (hx : x ∈ S) : 11 ∣ x+1 := by
+    have hi : 0 < (x+1).factorization 11 := (mem_filter.mp hx).2
+    by_contra bad
+    rw [Nat.factorization_eq_zero_of_not_dvd bad] at hi;omega
+  obtain ⟨q,qp,qf⟩ := Nat.exists_prime_and_dvd fp.ne'
+  have hi : seen S q + 1 ≤ dyads q := by
+    by_cases e : q = 2
+    · simp [e,seen,SeedOwnership1052.Vtwo,dyads,two_weight,Nat.Prime.factorization_self Nat.prime_two]
+    · exact root_cost S pay qp e hb (qf.trans fd)
+  have size : S.card < dyads F := by
+    have h := ElevenRootSurplus.excess_dvd S pos qf
+    have tot : seen S F = S.card := by
+      have flag (x : ℕ) (hx : x ∈ S) : V x F = 1 := (mem_filter.mp (mem_filter.mp hx).1).2
+      simpa [seen] using (sum_congr (s₁:=S) (s₂:=S) rfl flag)
+    rw [excess,excess,tot] at h
+    omega
+  apply cost ha pre S v size
+  intro N N0 _
+  obtain ⟨bp,pr,bal⟩ := PhysicalMassCollision.balance hn hu
+  have outside (x : ℕ) (xm : x ∉ U) : V x F = 0 := by
+    have vv := SeedOwnership1052.visits_partition x pr bal
+    have div : F ∣ 1+11^(n.factorization 11) := by rw [add_comm];exact fd
+    obtain ⟨y,ey⟩ := div
+    have yp : 0 < y := Nat.pos_of_mul_pos_left (ey ▸ Nat.add_pos_left (by decide : 0 < 1) _)
+    rw [ey,owners_add _ pos.ne' yp.ne'] at vv
+    by_cases om : x ∈ PhysicalMassCollision.ordinary n
+    · rw [if_pos om] at vv
+      have : V x F ≠ 1 := fun e => xm (mem_filter.mpr ⟨om,e⟩)
+      omega
+    · rw [if_neg om] at vv
+      omega
+  let H := U.filter (fun x => N ≤ v x)
+  let G := U.filter (fun x => v x < N)
+  let B := S.filter (fun x => v x < N)
+  obtain ⟨z,cong,sz⟩ := saved U N F pos outside
+  change |z| ≤ (3:ℤ)^(dyads F - seen H F)*11^mass G F at sz
+  have count : seen H F = H.card := by
+    have flag (x : ℕ) (hx : x ∈ H) : V x F = 1 := (mem_filter.mp (mem_filter.mp hx).1).2
+    simpa [seen] using (sum_congr (s₁:=H) (s₂:=H) rfl flag)
+  have paid : H.card + B.card = S.card := by
+    have eq : H = S.filter (fun x => ¬ v x < N) := by
+      ext x
+      simp only [H,S,mem_filter,not_lt]
+      exact ⟨fun h => ⟨⟨h.1,N0.trans_le h.2⟩,h.2⟩,fun h => ⟨h.1.1,h.2⟩⟩
+    rw [eq,add_comm]
+    exact card_filter_add_card_filter_not ..
+  have zero : F.factorization 11 = 0 := Nat.factorization_eq_zero_of_not_dvd (by
+    intro bad
+    have hit := bad.trans fd
+    have d : 11 ∣ 11^(n.factorization 11) := dvd_pow_self _ bp.ne'
+    omega)
+  have massG : mass G F = ∑ x ∈ B, v x := by
+    rw [mass,zero,zero_add]
+    have eq : B = G.filter (fun x => 0 < v x) := by
+      ext x; simp only [B,G,S,mem_filter]; tauto
+    rw [eq]
+    conv_rhs => rw [sum_filter]
+    apply sum_congr rfl
+    intro x hx
+    have h : V x F = 1 := (mem_filter.mp (mem_filter.mp hx).1).2
+    rw [h,mul_one]
+    change v x = _
+    split_ifs <;> omega
+  refine ⟨z,by simpa using cong,?_⟩
+  rw [count,massG] at sz
+  have eq : (∑ x ∈ S, if v x < N then v x+1 else 0) = (∑ x ∈ B, v x) + B.card := by
+    rw [←sum_filter,sum_add_distrib];simp [B]
+  rw [eq,show dyads F - S.card + ((∑ x ∈ B, v x) + B.card) =
+    (dyads F - H.card) + ∑ x ∈ B, v x by omega,pow_add]
+  apply sz.trans
+  gcongr
+  all_goals norm_num
+
+end Exponent11
+
+namespace Exponent11
+open Finset ElevenOrderBlocks
+open scoped Pointwise
+
+theorem column {m u q j : ℕ} (mo : Odd m) (sq : Squarefree (seed m)) (qp : q.Prime)
+    (cop : u.Coprime q) (hit : u*q^(j+1) ∣ m) :
+    seed (u*q^j)*(∏ e ∈ u.divisors, block m (e*q^(j+1))) = seed (u*q^(j+1)) := by
+  have aux (i : ℕ) (hi : i ≤ j+1) :
+      seed (u*q^i)=∏ e ∈ u.divisors, ∏ k ∈ range (i+1), block m (e*q^k) := by
+    have hcop : u.Coprime (q^i) := cop.pow_right i
+    rw [←split mo sq ((mul_dvd_mul_left u (pow_dvd_pow q hi)).trans hit),
+      Nat.divisors_mul, Finset.mul_def, Finset.prod_image (fun u hu v hv huv =>
+      hcop.mul_injOn_divisors hu hv huv), Finset.prod_product]
+    exact prod_congr rfl (fun e _ => Nat.prod_divisors_prime_pow qp)
+  rw [aux j (Nat.le_succ _),aux (j+1) le_rfl,←prod_mul_distrib]
+  apply prod_congr rfl
+  intro e _
+  conv_rhs => rw [prod_range_succ]
+
+theorem rectangle {m p q i j : ℕ} (mo : Odd m) (sq : Squarefree (seed m))
+    (pp : p.Prime) (qp : q.Prime) (cop : p.Coprime q) (hit : p^(i+1)*q^(j+1) ∣ m) :
+    ∃ A : ℕ, let X := 121^(p^i*q^j)
+             (X+1)*A = X^q+1 ∧
+             (X^p+1)*(A * block m (p^(i+1)*q^(j+1))) = (X^p)^q+1 := by
+  have prv := column mo sq qp (cop.pow_left i)
+    ((mul_dvd_mul_right (pow_dvd_pow p (Nat.le_succ i)) (q^(j+1))).trans hit)
+  have nxt := column mo sq qp (cop.pow_left (i+1)) hit
+  rw [Nat.prod_divisors_prime_pow pp] at prv nxt
+  rw [prod_range_succ] at nxt
+  refine ⟨∏ s ∈ range (i+1), block m (p^s * q^(j+1)),?_,?_⟩
+  · rw [←pow_mul,mul_assoc,←pow_succ]
+    exact prv
+  · have e : (121^(p^i*q^j))^p = 121^(p^(i+1)*q^j) := by
+      rw [←pow_mul,pow_succ];congr 1;ring
+    rw [e,←pow_mul, Nat.mul_assoc (p^(i+1)) (q^j) q,←pow_succ q]
+    exact nxt
+
+end Exponent11
+
+namespace Exponent11
+open Finset SeedOwnership1052 ThresholdRepresentative ElevenOrderBlocks
+
+def Price (h w : ℕ) : Prop :=
+  w = 1 ∨ ∃ p i : ℕ, p.Prime ∧ w = p.log2 + 1 ∧
+  (h = p^(i+1) ∨ ∃ q j : ℕ, q.Prime ∧ q < p ∧ h = p^(i+1)*q^(j+1))
+
+private theorem dyadProduct {s : Finset ℕ} (f : ℕ → ℕ) (hf : ∀ x, 0 < f x) :
+    dyads (∏ x ∈ s, f x) = ∑ x ∈ s, dyads (f x) := by
+  induction s using Finset.induction_on with
+  | empty => simp [dyads]
+  | insert a s am ih =>
+    rw [prod_insert am,sum_insert am,dyads_mul (hf a) (prod_pos (fun x _ => hf x)),ih]
+
+theorem physical_sum {n : ℕ}
+    (hn : Erdos1052.IsUnitaryPerfect n)
+    (hu : ∀ z : ℕ, z.Prime ∧ z ≠ 2 ∧ z^2 ∣ n ↔ z = 11)
+    (ha : padicValNat 2 n % 4 = 2) (hb : n.factorization 11 % 4 = 2) :
+    let m := n.factorization 11 / 2
+    let i := dyads (2^(padicValNat 2 n)+1)
+    ∀ w : ℕ → ℕ, (∀ h ∈ m.divisors.erase 1, Price h (w h)) →
+      i + 6 + ∑ h ∈ m.divisors.erase 1, w h ≤ padicValNat 2 n := by
+  classical
+  intro m i w prices
+  let b := n.factorization 11
+  let B := 11^b+1
+  have half : 2*m=b := by dsimp [m,b];omega
+  have mo : Odd m := Nat.odd_iff.mpr (by dsimp [m,b];omega)
+  have src : seed m=B := by rw [seed,show 121=11^2 by decide,←pow_mul,half]
+  have sf : Squarefree B := (DoubleExponentCardinality.seeds_sf hn hu ha hb).2
+  have ss : Squarefree (seed m) := src ▸ sf
+  obtain ⟨_,pr,bal⟩ := PhysicalMassCollision.balance hn hu
+  have full : i + dyads B = padicValNat 2 n + 1 := by
+    let P := PhysicalMassCollision.ordinary n
+    have pi : 0 < ∏ x ∈ P, W x :=
+      prod_pos fun x hx => (pr x hx).1.pos.trans_le (weight_ge (pr x hx).1.ne_zero)
+    have e : (∏ x ∈ P, W (x+1)) = ∏ x ∈ P, W x :=
+      prod_congr rfl fun x hx => (prime_weight (pr x hx).1 (pr x hx).2.1 (pr x hx).2.2).symm
+    have eq := congrArg W bal
+    rw [map_mul,map_mul,map_prod,map_mul,map_mul,map_prod,map_pow,map_pow,
+      two_weight,eleven_weight] at eq
+    rw [e] at eq
+    have z := Nat.eq_of_mul_eq_mul_right pi eq
+    change dyads (2^padicValNat 2 n+1) + dyads (11^b+1) = _
+    rw [Nat.add_comm (11^b) 1,←dyads_mul (by positivity) (by positivity)]
+    unfold dyads
+    rw [map_mul,z,Nat.factorization_mul (by positivity) (by positivity),Finsupp.add_apply,
+      Nat.factorization_pow_self Nat.prime_two,
+      Nat.Prime.factorization_pow (by decide : Nat.Prime 11)]
+    simp
+  have prod := ElevenOrderBlocks.split mo ss (dvd_refl m)
+  rw [src] at prod
+  have first : block m 1=122 := by
+    have z := ElevenOrderBlocks.split mo ss (one_dvd m)
+    simpa [seed] using z
+  have base : dyads (block m 1)=7 := by
+    have w31 : W 31=32 := by
+      rw [prime_weight (by decide : Nat.Prime 31) (by decide) (by decide),
+        show 31+1=2^5 by decide,map_pow,two_weight];decide
+    have w61 : W 61=64 := by
+      rw [prime_weight (by decide : Nat.Prime 61) (by decide) (by decide),
+        show 61+1=2*31 by decide,map_mul,two_weight,w31]
+    have ww : W 122=128 := by rw [show 122=2*61 by decide,map_mul,two_weight,w61]
+    rw [first,dyads,ww,show 128=2^7 by decide,Nat.factorization_pow_self (by decide)]
+  rw [←prod, dyadProduct _ (positive m),
+    ←add_sum_erase _ _ (Nat.mem_divisors.mpr ⟨one_dvd m,mo.pos.ne'⟩),base] at full
+  have each (h : ℕ) (hm : h ∈ m.divisors.erase 1) : w h ≤ dyads (block m h) := by
+    obtain ⟨hne,hdiv⟩ := mem_erase.mp hm
+    obtain ⟨hd,_⟩ := Nat.mem_divisors.mp hdiv
+    have od := Odd.of_dvd_nat mo hd
+    have lift := DoubleExponentCardinality.lift_square_seed (M:=11) hb hd
+    obtain ⟨z,zp,_,small,order⟩ := DoubleExponentCardinality.primitive_squarefree (M:=121)
+      (by decide) od (by have := od.pos;omega) (sf.squarefree_of_dvd lift)
+    have root := small.trans lift
+    have zm : z ∈ (seed m).primeFactors.filter (fun z => orderOf (-121:ZMod z)=h) :=
+      mem_filter.mpr ⟨Nat.mem_primeFactors.mpr ⟨zp,src ▸ root,ss.ne_zero⟩,order⟩
+    have div : z ∣ block m h := Finset.dvd_prod_of_mem id zm
+    have gt := zp.one_lt.trans_le (Nat.le_of_dvd (positive m h) div)
+    have fd : block m h ∣ 11^(n.factorization 11)+1 := by
+      change _ ∣ B
+      rw [←prod];exact dvd_prod_of_mem _ hdiv
+    rcases prices h hm with one|⟨p,k,pp,price,single|⟨q,j,qp,lt,pair⟩⟩
+    · rw [one]
+      have := ElevenRootSurplus.excess_dvd ∅ (positive m h) div
+      have zz : 1 ≤ dyads z := by
+        by_cases hh : z = 2
+        · simp [hh,dyads,two_weight,Nat.Prime.factorization_self Nat.prime_two]
+        · simpa [seen] using ElevenRootSurplus.root_cost ∅ (by simp) zp hh hb root
+      simpa [ElevenRootSurplus.excess,seen] using
+        (show 1 ≤ ElevenRootSurplus.excess ∅ (block m h) from
+          le_trans (by simpa [ElevenRootSurplus.excess,seen] using zz) this)
+    · have l := ElevenOrderBlocks.layer mo ss pp (k:=k) (single ▸ hd)
+      have e : ((11:ℤ)^(2*p^k)+1)*block m h = 11^(p*(2*p^k))+1 := by
+        rw [single, show p*(2*p^k)=2*p^(k+1) by rw [pow_succ];ring]
+        rw [pow_mul,pow_mul (11:ℤ) 2 (p^(k+1)),show (11:ℤ)^2=121 by decide]
+        unfold seed at l
+        exact_mod_cast l
+      have h0 : 2 ≤ 2*p^k := Nat.le_mul_of_pos_right _ (pow_pos pp.pos k)
+      have bound := physical hn hu hb gt fd h0 (prefixSingle e)
+      rw [price]
+      exact (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp
+        ((Nat.log2_self_le pp.ne_zero).trans_lt bound)
+    · have cop : p.Coprime q := (Nat.coprime_primes pp qp).mpr lt.ne'
+      obtain ⟨A,base,corner⟩ := rectangle mo ss pp qp cop (i:=k) (j:=j) (pair ▸ hd)
+      rw [←pair] at corner
+      let D := 2*(p^k*q^j)
+      have dlo : 2 ≤ D := Nat.le_mul_of_pos_right _ (mul_pos (pow_pos pp.pos _) (pow_pos qp.pos _))
+      have odds := Nat.odd_mul.mp (show Odd (p^(k+1)*q^(j+1)) by rwa [←pair])
+      have po : Odd p := Odd.of_dvd_nat odds.1 (dvd_pow_self _ (Nat.succ_ne_zero _))
+      have qo : Odd q := Odd.of_dvd_nat odds.2 (dvd_pow_self _ (Nat.succ_ne_zero _))
+      have lo : 2 ≤ D*(q-1) := dlo.trans (Nat.le_mul_of_pos_right _ (Nat.sub_pos_of_lt qp.one_lt))
+      have pre : Prefix A (block m h) (D*(q-1)) (p*(D*(q-1))) := by
+        apply prefixPair pp.pos qp cop.symm po qo dlo
+        · unfold D
+          rw [pow_mul,show (11:ℤ)^2=121 by decide]
+          exact_mod_cast base
+        · unfold D
+          rw [pow_mul,show (11:ℤ)^2=121 by decide]
+          exact_mod_cast corner
+      have bound := physical hn hu hb gt fd lo pre
+      rw [price]
+      exact (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp
+        ((Nat.log2_self_le pp.ne_zero).trans_lt bound)
+  have bound := sum_le_sum each
+  omega
+
+end Exponent11
+
+theorem OMA.solution : OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H2_R1_H4_R1_H2_R1_H2_R4.H1 := by
+  intro n hn hu ha hb
+  exact ⟨SeedOwnership1052.W, SeedOwnership1052.two_weight, SeedOwnership1052.eleven_weight,
+    fun _ hp h2 h11 => SeedOwnership1052.prime_weight hp h2 h11,
+    Exponent11.physical_sum hn hu ha hb⟩
