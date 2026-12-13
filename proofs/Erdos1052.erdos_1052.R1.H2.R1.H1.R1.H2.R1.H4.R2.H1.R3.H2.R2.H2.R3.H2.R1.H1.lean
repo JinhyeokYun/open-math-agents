@@ -1,7 +1,20 @@
 import OMAReductions.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H2_R1_H4_R2_H1_R3_H2_R2_H2_R3_H2_R1
 
 -- Credit: @JinhyeokYun
-/-! Two leading tracks cannot realize the low 51 bits of 1/257. -/
+/-! Why the finite test uses two tracks and 51 bits.
+
+If the descent from a prime z has not split, successive sums of the
+exponents u in p + 1 = 2^u t mark the set bits of -z. A prefix A
+before a set bit at position s satisfies z + A = 2^s p. In particular
+A must avoid -z modulo 11 as long as p is prime and greater than 11.
+
+The low four bits are 1111. Their prefixes 0, 1, 3, 7 initialize the
+bit mask to 139. The mask 2047 would cover all eleven residues.
+The congruences modulo 3 and 5 force every gap except possibly the
+last to be 1 modulo 4. The ready flag allows this last exception.
+At each precision the two words must also have product 1/257 in
+the residue ring. The kernel checks the 47 remaining bits, and
+the descent lemmas below show that the test covers every such path. -/
 namespace Top257
 
 structure Track where
