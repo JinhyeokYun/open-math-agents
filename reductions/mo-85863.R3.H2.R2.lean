@@ -13,10 +13,11 @@ and rewrites the remaining signed correction in a second form. The new
 correction only needs indices through min(p,k), uniformly in the length
 of the original row. This is a different split from grouping by j+r.
 
-H2 asks about a block polynomial in the new variables. Its weights have
-no alternating factor outside the short correction. The first nontrivial
-case k=1 has correction 1 + X^(d+1) * (1-X^p), which can have a negative
-coefficient in isolation. H2 allows cancellation among all p in the block.
+H2 keeps the k=1 blocks separate. For k at least two it keeps the
+sum over d inside the coefficient. This matters because an individual
+block can be negative. For example, at m=120, k=2 and d=698 the
+coefficient at degree m*(m+2*k+d)-684 is negative. The direct
+transformation in H1 is valid without a sign assumption.
 -/
 
 namespace OMA.R_mo_85863_R3_H2_R2
@@ -33,11 +34,17 @@ def H1 : Prop :=
       (∑ r ∈ range (p+1), X^((p-r)*(p-r+d)) * qbinom p r * qbinom (p+k+d) r * qPoch r) =
       ∑ a ∈ range (min p k+1), X^(a*(a+d)) * qbinom p a * qbinom k a * qPoch a)
 
-/-- Positivity of the shifted blocks with a short inner correction. -/
-def H2 : Prop := ∀ m k d i : ℕ, 2 ≤ m → 0 < k →
-    0 ≤ (∑ p ∈ range (m/2+1), X^((m-p)^2+p^2) * qbinom (k+d+p) p *
-      qbinom (m+2*k+d) (m-2*p) *
-      ∑ a ∈ range (min p k+1), X^(a*(a+d)) * qbinom p a * qbinom k a * qPoch a).coeff i
+/-- At k=1 each shifted block is positive. Higher orders allow cancellations across d. -/
+def H2 : Prop :=
+    (∀ m d i : ℕ,
+      0 ≤ (∑ p ∈ range (m/2+1), X^((m-p)^2+p^2) * qbinom (1+d+p) p *
+        qbinom (m+2*1+d) (m-2*p) *
+        ∑ a ∈ range (min p 1+1), X^(a*(a+d)) * qbinom p a * qbinom 1 a * qPoch a).coeff i) ∧
+    (∀ n k i : ℕ, 3 ≤ n → 2 ≤ k →
+    0 ≤ (∑ d ∈ range (n+1), X^(2*k*(n-d)) * qbinom (k+d) k *
+      ∑ p ∈ range ((n-d)/2+1), X^((n-d-p)^2+p^2) * qbinom (k+d+p) p *
+        qbinom (n-d+2*k+d) (n-d-2*p) *
+        ∑ a ∈ range (min p k+1), X^(a*(a+d)) * qbinom p a * qbinom k a * qPoch a).coeff i)
 
 theorem pos_zero (i : ℕ) : 0 ≤ (0 : ℤ[X]).coeff i := by simp
 theorem pos_one (i : ℕ) : 0 ≤ (1 : ℤ[X]).coeff i := by
@@ -60,26 +67,26 @@ theorem pos_q (n m : ℕ) : ∀ i, 0 ≤ (qbinom n m).coeff i := by
     | zero => exact pos_one
     | succ m => exact pos_add (ih m) (pos_mul (pos_x _) (ih _))
 
-theorem all_rows (identities : H1) (blocks : H2) (n k i : ℕ) : 0 ≤ (U n k k).coeff i := by
+theorem main : H1 → H2 → OMA.R_mo_85863_R3.H2 := by
+  intro identities blocks n k i hn
   obtain ⟨transform,short⟩ := identities
+  obtain ⟨single,higher⟩ := blocks
   rw [transform]
   simp_rw [short]
+  by_cases hk : 2 ≤ k
+  · exact higher n k i hn hk
   apply pos_sum
   intro d _ j
   apply pos_mul (pos_mul (pos_x _) (pos_q _ _))
-  by_cases h : 2 ≤ n-d ∧ 0 < k
-  · exact fun t => blocks (n-d) k d t h.1 h.2
+  rcases show k=1 ∨ k=0 by omega with h|h
+  · subst k
+    exact single (n-d) d
+  subst k
   apply pos_sum
-  intro p hp l
+  intro p _ l
   apply pos_mul (pos_mul (pos_mul (pos_x _) (pos_q _ _)) (pos_q _ _))
-  have := mem_range.mp hp
-  rw [show min p k=0 by omega]
+  rw [show min p 0=0 by omega]
   simp only [zero_add, sum_range_one,zero_mul,pow_zero,qbinom.eq_1,one_mul]
   simpa [qPoch] using pos_one
 
-theorem main : H1 → H2 → OMA.R_mo_85863_R3.H2 := by
-  intro identities blocks n k i _
-  exact all_rows identities blocks n k i
-
 end OMA.R_mo_85863_R3_H2_R2
-

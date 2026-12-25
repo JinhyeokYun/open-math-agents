@@ -9,7 +9,7 @@ split of bigdegenenergy and the shifted Gaussian transform of JinhyeokYun.
 
 A single correction has both signs for positive p. H1 allows its exponent
 to vary independently of the rectangle height. It removes the entire k=1
-case of the parent block conjecture at t=A=d+1 and b=0. Larger b allows
+case of the parent at t=A=d+1 and b=0. Larger b allows
 extra Gaussian labels without changing the proof. Joint work of two
 Codex researchers on the signed transform and the positive decomposition.
 -/
@@ -22,11 +22,12 @@ def H1 : Prop := ∀ m A b t i : ℕ, 0 < A → t ≤ A →
     0 ≤ (∑ p ∈ range (m/2+1), X^((m-p)^2+p^2) * qbinom (A+p) p *
       qbinom (m+A+b+1) (m-2*p) * (1+X^t*(1-X^p))).coeff i
 
-/-- Blocks still having at least two possible signed correction orders. -/
-def H2 : Prop := ∀ m k d i : ℕ, 2 ≤ m → 2 ≤ k →
-    0 ≤ (∑ p ∈ range (m/2+1), X^((m-p)^2+p^2) * qbinom (k+d+p) p *
-      qbinom (m+2*k+d) (m-2*p) *
-      ∑ a ∈ range (min p k+1), X^(a*(a+d)) * qbinom p a * qbinom k a * qPoch a).coeff i
+/-- Retain the weighted sum over d for every k at least two. -/
+def H2 : Prop := ∀ n k i : ℕ, 3 ≤ n → 2 ≤ k →
+    0 ≤ (∑ d ∈ range (n+1), X^(2*k*(n-d)) * qbinom (k+d) k *
+      ∑ p ∈ range ((n-d)/2+1), X^((n-d-p)^2+p^2) * qbinom (k+d+p) p *
+        qbinom (n-d+2*k+d) (n-d-2*p) *
+        ∑ a ∈ range (min p k+1), X^(a*(a+d)) * qbinom p a * qbinom k a * qPoch a).coeff i
 
 theorem one_column (p : ℕ) : (1-X)*qbinom p 1 = 1-X^p := by
   induction p with
@@ -51,14 +52,11 @@ theorem first (p d : ℕ) :
     linear_combination X^(d+1) * one_column (p+1)
 
 theorem main : H1 → H2 → OMA.R_mo_85863_R3_H2_R2.H2 := by
-  intro single higher m k d i hm hk
-  by_cases h : 2 ≤ k
-  · exact higher m k d i hm h
-  have e : k = 1 := by omega
-  subst k
+  intro single higher
+  refine ⟨?_, higher⟩
+  intro m d i
   simp_rw [first]
   rw [show 1+d=d+1 by omega,show m+2*1+d=m+(d+1)+0+1 by omega]
   exact single m (d+1) 0 (d+1) i (by omega) le_rfl
 
 end OMA.R_mo_85863_R3_H2_R2_H2_R1
-
