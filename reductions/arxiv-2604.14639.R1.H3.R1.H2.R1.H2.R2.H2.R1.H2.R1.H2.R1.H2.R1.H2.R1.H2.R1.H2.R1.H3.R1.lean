@@ -1,0 +1,98 @@
+import OMAReductions.R_arxiv_2604_14639_R1_H3_R1_H2_R1_H2_R2_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1
+import Mathlib
+
+/-!
+# Exact orders at the prime factors of a right-boundary tie
+
+Byun and Poznanović, arXiv:2604.14639, Conjecture 1.1(c).
+
+For each prime divisor p of a, f(p) is the order of (r+1)/r modulo p.
+The sum w counts the degrees of the distinct cyclotomic factors that
+can absorb prime powers of a. H1 forces w to exceed one fourth of the
+exponent and supplies sharper individual order bounds. In particular
+every prime power weight is excluded if 4 φ(ℓ) ≤ ℓ, including every
+multiple of 210. For a=p^e with e≥2 even the multiples of six are
+excluded, and if four divides ℓ the order must be exactly ℓ.
+H2 retains the remaining comparisons.
+-/
+
+namespace OMA.R_arxiv_2604_14639_R1_H3_R1_H2_R1_H2_R2_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H3_R1
+
+open OMA.S_arxiv_2604_14639
+
+def H1 : Prop := ∀ l a r : ℕ, 7 ≤ l → 37 ≤ a → Odd a → 0 < r →
+  l ≤ a-1 → (¬a.Prime → l < 4*(Nat.sqrt a+1)) →
+  (∀ p e : ℕ, p.Prime → 0 < e → a=p^e → l ∣ p-1) →
+  (7*(r+1) ≤ 4*l^2*(a+1)^2 ∨
+    (2*l ∣ a+1 ∧ r+1 < 1000000*l^2*(a+1) ∧
+      (a:ℤ) ∣ ((l:ℤ)+1)^l-(1-l:ℤ)^l)) →
+  (∀ p e : ℕ, p.Prime → Odd p → 0 < e → p^e ∣ a →
+    let d := Nat.gcd l (p-1)
+    2 ≤ d ∧ p^(e*l-padicValNat p l) ∣ (r+1)^d-r^d) →
+  (∃ p : ℕ, p.Prime ∧ p ∣ a ∧ ¬ p ∣ 2*r+1) →
+  let f := fun p : ℕ => orderOf (((r:ZMod p)+1)*(r:ZMod p)⁻¹)
+  let w := (a.primeFactors.image f).sum Nat.totient
+  a^l ≤ Nat.gcd l (a^l)*(2*r+1)^w ∧
+  l < 4*w ∧ w ≤ a.primeFactors.card*l.totient ∧
+  (∀ p e : ℕ, p.Prime → 0 < e → p^e ∣ a →
+    let d := f p
+    let k := e*l-padicValNat p l
+    2 ≤ d ∧ d ∣ Nat.gcd l (p-1) ∧ p^k ∣ (r+1)^d-r^d ∧
+    p^k ≤ (2*r+1)^d.totient ∧
+    (¬ p ∣ 2*r+1 → 3 ≤ d ∧ (p^k)^2 ≤ (3*(r+1)^2)^d.totient)) ∧
+  (∀ p e : ℕ, p.Prime → 0 < e → a=p^e →
+    let d := f p
+    3 ≤ d ∧ d ∣ l ∧ e*l < 2*(e+1)*d.totient ∧ e*l < 2*(e+1)*l.totient ∧
+    (l=d ∨ (Odd d ∧ l=2*d) ∨ (Odd d ∧ e=1 ∧ l=3*d)) ∧
+    ¬210 ∣ l ∧ (2 ∣ l → ∀ q : ℕ, q.Prime → Odd q → q ∣ l → e+1<q))
+
+def H2 : Prop := ∀ l a m r : ℕ, 7 ≤ l → 37 ≤ a → Odd a → 2 ≤ m →
+  l < m^3*(m+1) → a*(m%2+1) < m/2 → 2 ≤ r → 2*r+2 ≤ m →
+  (a*m+a+2)/(2*a+1) = r →
+  l*((2*a+1)*r)+a < l*(a*m) →
+  l ≤ a-1 → (¬a.Prime → l < 4*(Nat.sqrt a+1)) →
+  (∀ p e : ℕ, p.Prime → 0 < e → a=p^e → l ∣ p-1) →
+  (7*(r+1) ≤ 4*l^2*(a+1)^2 ∨
+    (2*l*(a*m)=2*l*((2*a+1)*r)+(l+1)*(a+1) ∧
+     2*l ∣ a+1 ∧ r+1 < 1000000*l^2*(a+1))) →
+  (a : ℤ)^l ∣ ((r:ℤ)+1)^l-(r:ℤ)^l →
+  (((a:ℤ)^l)^2 ∣ ((r:ℤ)+1)^l-(r:ℤ)^l +
+    (a:ℤ)^l*(((r+1).choose 2:ℤ)^l-(r.choose 2:ℤ)^l)) →
+  (∀ p e : ℕ, p.Prime → Odd p → 0 < e → p^e ∣ a →
+    let d := Nat.gcd l (p-1)
+    2 ≤ d ∧ p^(e*l-padicValNat p l) ∣ (r+1)^d-r^d) →
+  (3 ∣ a → padicValNat 3 (2*r+1)+padicValNat 3 l = l*padicValNat 3 a) →
+  x m l (a:ℝ) (r-1) ≤ x m l (a:ℝ) r →
+  ((∃ p : ℕ, p.Prime ∧ p ∣ a ∧ ¬ p ∣ 2*r+1 ∧ 3 ≤ Nat.gcd l (p-1)) ∧
+    (2*l*(a*m)=2*l*((2*a+1)*r)+(l+1)*(a+1) →
+      (a:ℤ) ∣ ((l:ℤ)+1)^l-(1-l:ℤ)^l ∧
+      (∀ p : ℕ, p.Prime → p ∣ a → ¬ p ∣ 2*r+1 ∧ 3 ≤ Nat.gcd l (p-1)) ∧
+      (∀ d : ℕ, 3 ≤ d → d ∣ l → ∃ p : ℕ, p.Prime ∧ p ∣ a ∧ ¬ d ∣ p-1))) →
+  (let f := fun p : ℕ => orderOf (((r:ZMod p)+1)*(r:ZMod p)⁻¹)
+    let w := (a.primeFactors.image f).sum Nat.totient
+    a^l ≤ Nat.gcd l (a^l)*(2*r+1)^w ∧
+    l < 4*w ∧ w ≤ a.primeFactors.card*l.totient ∧
+    (∀ p e : ℕ, p.Prime → 0 < e → p^e ∣ a →
+      let d := f p
+      let k := e*l-padicValNat p l
+      2 ≤ d ∧ d ∣ Nat.gcd l (p-1) ∧ p^k ∣ (r+1)^d-r^d ∧
+      p^k ≤ (2*r+1)^d.totient ∧
+      (¬ p ∣ 2*r+1 → 3 ≤ d ∧ (p^k)^2 ≤ (3*(r+1)^2)^d.totient)) ∧
+    (∀ p e : ℕ, p.Prime → 0 < e → a=p^e →
+      let d := f p
+      3 ≤ d ∧ d ∣ l ∧ e*l < 2*(e+1)*d.totient ∧ e*l < 2*(e+1)*l.totient ∧
+      (l=d ∨ (Odd d ∧ l=2*d) ∨ (Odd d ∧ e=1 ∧ l=3*d)) ∧
+      ¬210 ∣ l ∧ (2 ∣ l → ∀ q : ℕ, q.Prime → Odd q → q ∣ l → e+1<q))) →
+  x m l (a:ℝ) r ≠ x m l (a:ℝ) (r+1)
+
+theorem main : H1 → H2 → OMA.R_arxiv_2604_14639_R1_H3_R1_H2_R1_H2_R2_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1.H3 := by
+  intro h1 h2 l a m r hl ha ho hm hb hw hr hmr hloc hc hla hco hpp hrow hf hs hv h3 hprev ht
+  refine h2 l a m r hl ha ho hm hb hw hr hmr hloc hc hla hco hpp hrow hf hs hv h3 hprev ht ?_
+  refine h1 l a r hl ha ho (by omega) hla hco hpp ?_ hv ?_
+  · rcases hrow with h|⟨he,hd,hr'⟩
+    · exact Or.inl h
+    exact Or.inr ⟨hd,hr',(ht.2 he).1⟩
+  · obtain ⟨p,hp,hpa,hnd,_⟩ := ht.1
+    exact ⟨p,hp,hpa,hnd⟩
+
+end OMA.R_arxiv_2604_14639_R1_H3_R1_H2_R1_H2_R2_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H3_R1
