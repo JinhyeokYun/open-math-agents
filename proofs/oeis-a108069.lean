@@ -16432,241 +16432,425 @@ theorem push_step {a c w H h E F C B K t m : ℕ} (span : H = c-a)
 end KaneFinite
 end
 
-/- Source module HighLink -/
+/- Source module FastAdvance -/
 section
 namespace KaneFinite
 
-/-- Increase both lower bounds, allowing a different multiplier ceiling for the next use of
-the same prime interval. All endpoint and gap comparisons are explicit natural inequalities. -/
-theorem high_advance {a c w H h N K E A F B U T L m M W C f t : ℕ}
+/-- A window over a first interval extends over a second one with a larger gap.
+The left endpoints of the tested prime intervals are kept fixed. -/
+lemma fast_widen {U T V L R : ℕ}
+    (left : Windows (U+L) (U+T+L) L) (h : L ≤ R)
+    (right : Windows (U+T+R) (U+V+R) R) : Windows (U+R) (U+V+R) R := by
+  intro z l u
+  by_cases early : z < U+T+R
+  · obtain ⟨p,a,b,c⟩ := left (z-R+L) (by omega) (by omega)
+    exact ⟨p,by omega,by omega,c⟩
+  exact right _ (by omega) u
+
+/-- Two distinct denominators reach the same bank from the same side. -/
+lemma fast_pair_window {w h k j U T L : ℕ}
+    (hw : h ≤ w) (win : Windows (U+L) (U+T+L) L)
+    (kp : 0 < k) (fit : (k+j)*L ≤ h)
+    (lo : (k+j)*U ≤ w-h) (hi : w-h < (k+j+1)*U)
+    (room : (j+1)*U ≤ k*T) :
+    ∃ p q : ℕ, w-h < k*p ∧ k*p ≤ w ∧ Nat.Prime p ∧ U < p ∧ p < U+T+L ∧
+      w-h < (k+j)*q ∧ (k+j)*q ≤ w ∧ Nat.Prime q ∧ U < q ∧ q < U+T+L := by
+  have jk : 0 < k+j := by omega
+  have a : U ≤ (w-h)/(k+j) := (Nat.le_div_iff_mul_le jk).mpr (by rwa [Nat.mul_comm])
+  have b : (w-h)/(k+j) ≤ (w-h)/k := Nat.div_le_div_left (by omega) kp
+  have c : (w-h)/k < U+T := by
+    apply (Nat.div_lt_iff_lt_mul kp).mpr
+    rw [Nat.add_assoc, Nat.add_mul] at hi
+    rw [Nat.add_mul, Nat.mul_comm U, Nat.mul_comm T]
+    omega
+  have f := (Nat.mul_le_mul_right L (show k ≤ k+j by omega)).trans fit
+  obtain ⟨p,l,r,d⟩ := win ((w-h)/k+L) (by omega) (by omega)
+  obtain ⟨q,l',r',d'⟩ := win ((w-h)/(k+j)+L) (by omega) (by omega)
+  rw [Nat.add_sub_cancel] at l l'
+  have lower : w-h < k*p := by
+    rw [Nat.mul_comm]
+    exact (Nat.div_lt_iff_lt_mul kp).mp l
+  have lower' : w-h < (k+j)*q := by
+    rw [Nat.mul_comm]
+    exact (Nat.div_lt_iff_lt_mul jk).mp l'
+  have y := Nat.mul_le_mul_left k r
+  have z := Nat.mul_le_mul_left (k+j) r'
+  rw [Nat.mul_add] at y z
+  have x := Nat.mul_div_le (w-h) k
+  have x' := Nat.mul_div_le (w-h) (k+j)
+  exact ⟨p,q,lower,by omega,d,by omega,by omega,lower',by omega,d',by omega,by omega⟩
+
+lemma fast_adjacent {c H w h U T m M L : ℕ} (hc : H ≤ c) (hw : h ≤ w)
+    (sep : c ≤ w-h) (eq : c.descFactorial H = w.descFactorial h)
+    (win : Windows (U+L) (U+T+L) L) (up : 0 < U)
+    (lo : m*U ≤ w-h) (hi : w-h < (M+1)*U)
+    (mp : 1 < m) (ut : 2*U ≤ (m-1)*T) (fit : M*L ≤ h)
+    (gap : M*(H+h)+h ≤ U) : False := by
+  let k := (w-h)/U-1
+  have mk : m ≤ (w-h)/U := (Nat.le_div_iff_mul_le up).mpr lo
+  have km : (w-h)/U ≤ M := Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul up).mpr hi)
+  have jk : k+1 = (w-h)/U := by unfold k; omega
+  have kl : (k+1)*U ≤ w-h := by rw [jk, Nat.mul_comm]; exact Nat.mul_div_le _ _
+  have ku : w-h < (k+1+1)*U :=
+    (Nat.div_lt_iff_lt_mul up).mp (by omega)
+  have enough := ut.trans (Nat.mul_le_mul_right T (show m-1 ≤ k by omega))
+  obtain ⟨p,q,pl,pu,pp,_,_,ql,qu,pq,qup,_⟩ :=
+    fast_pair_window hw win (show 0 < k by omega)
+      ((Nat.mul_le_mul_right L (show k+1 ≤ M by omega)).trans fit) kl ku enough
+  have v := Nat.mul_le_mul_right (H+h) (show k ≤ M by omega)
+  exact no_adjacent hc sep eq pp pq pl pu ql qu (by omega)
+
+set_option maxHeartbeats 1100000 in
+theorem fast_advance {a c w H h N K E A F B U T L m M W C f t : ℕ}
     (span : H = c-a) (cube : 4*((a:ℝ)+1)*Real.log ((a:ℝ)+1) ≤ (H:ℝ)^3)
     (hc : H ≤ c) (cp : 0 < c) (ph : 0 < h) (hs : h ≤ H)
     (sep : c ≤ w-h) (eq : c.descFactorial H = w.descFactorial h)
     (cap : H ≤ N) (lag : H ≤ h+K) (prev : E < H ∧ A ≤ w)
     (win : Windows (U+L) (U+T+L) L)
-    (check : B ≤ 2^W ∧ K ≤ E ∧
-      10*(E+1-K)*N + 7*K*W*B ≤ 10*(E+1-K)*U ∧
-      0 < U ∧ m*U+N ≤ A ∧ B ≤ (M+1)*U ∧ 0 < m ∧ U ≤ m*T ∧ M*L ≤ E+1-K ∧
+    (check : B ≤ 2^W ∧ K ≤ E ∧ 0 < U ∧ m*U+N ≤ A ∧ B ≤ (M+1)*U ∧
+      0 < m ∧ M*L ≤ E+1-K ∧
+      ((10*(E+1-K)*N + 7*K*W*B ≤ 10*(E+1-K)*U ∧ U ≤ m*T) ∨
+       (1 < m ∧ 2*U ≤ (m-1)*T ∧ M*(N+N)+N ≤ U)) ∧
       2^f ≤ C-F ∧ 100*F^3 < 4*(C-F)*f*69 ∧ (t+1)*K ≤ E+1 ∧ C^(t+1) ≤ B^t) :
     F < H ∧ B ≤ w := by
-  obtain ⟨pow,ep,bound,up,lo,hi,mp,ut,fit,small,enough,part,cert⟩ := check
+  obtain ⟨pow,ep,up,lo,hi,mp,fit,branch,small,enough,part,cert⟩ := check
   obtain ⟨low,start⟩ := prev
   have cw : c ≤ w := by omega
   have hw : h ≤ w := by omega
   have high : B ≤ w := by
     by_contra! bad
-    have gap := gap_from_lag hc cp cw hs eq cap low bad pow lag ep bound
-    exact single_band (M:=M) hc hw sep eq win up (by omega) (by omega) mp ut (by omega) gap
+    rcases branch with ⟨bound,ut⟩ | ⟨mp',ut,far⟩
+    · have gap := gap_from_lag hc cp cw hs eq cap low bad pow lag ep bound
+      exact single_band (M:=M) hc hw sep eq win up (by omega) (by omega) mp ut (by omega) gap
+    have width := Nat.mul_le_mul_left M (show H+h ≤ N+N by omega)
+    exact fast_adjacent (M:=M) hc hw sep eq win up (by omega) (by omega) mp' ut (by omega) (by omega)
   have power := KaneRange.power hc cw hs eq
   exact ⟨push_step span cube cp ph power lag low high small enough part cert, high⟩
 
-set_option maxHeartbeats 2000000 in
+end KaneFinite
+end
+
+/- Source module FastRaise -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 5000000 in
 set_option maxRecDepth 5000 in
 theorem after_16384_from {a c w H h : ℕ} (span : H = c-a)
     (low : 16384 < H) (cap : H ≤ 8500000) (ph : 0 < h) (hs : h ≤ H)
     (sep : c ≤ w-h) (cube : 4*((a:ℝ)+1)*Real.log ((a:ℝ)+1) ≤ (H:ℝ)^3)
     (eq : c.descFactorial H = w.descFactorial h) (lag : H ≤ h+30) (start : 49043411741 ≤ w)
-    (r0 : Windows (4457709582+870) (4457709582+405246326+870) 870)
-    (r1 : Windows (6845273117+870) (6845273117+427829570+870) 870)
-    (r2 : Windows (12767822621+870) (12767822621+751048390+870) 870)
-    (r3 : Windows (20788964914+870) (20788964914+769961664+870) 870)
-    (r4 : Windows (34838032112+870) (34838032112+1055697943+870) 870) : 65536 < H ∧ 2520994705244 ≤ w := by
+    (r0 : Windows 4850000509 5135294627 509)
+    (r1 : Windows 5135294837 5196429291 719)
+    (r2 : Windows 5196429711 5223078063 1139)
+    (r3 : Windows 5223078273 5335001349 1349)
+    (r4 : Windows 20414000509 20973288181 509)
+    (r5 : Windows 20973288391 21170074794 719)
+    (r6 : Windows 21170075424 21341910440 1349)
+    (r7 : Windows 21341910650 21548112671 1559)
+    (r8 : Windows 21548112881 21689876769 1769)
+    (r9 : Windows 21689876979 21872144837 1979) : 65536 < H ∧ 2520994705244 ≤ w := by
   have hc : H ≤ c := by omega
   have cp : 0 < c := by omega
   have z : 16384 < H ∧ 49043411741 ≤ w := ⟨low,start⟩
-  -- H above 16384 through 22025, stride 630.
-  have z : 16876 < H ∧ 52054560604 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=18)
-      (W:=36) (C:=49754408899) (f:=35) (t:=545)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 17383 < H ∧ 56824206949 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=19)
-      (W:=36) (C:=54374741202) (f:=35) (t:=561)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 17905 < H ∧ 62027749661 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=19)
-      (W:=36) (C:=59421824247) (f:=35) (t:=578)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 18443 < H ∧ 67715796994 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=20)
-      (W:=36) (C:=64940809171) (f:=35) (t:=595)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 18997 < H ∧ 71866292740 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=21)
-      (W:=37) (C:=68999128428) (f:=36) (t:=613)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 19567 < H ∧ 78446266602 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=21)
-      (W:=37) (C:=75398249814) (f:=36) (t:=632)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 20155 < H ∧ 85645565869 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=22)
-      (W:=37) (C:=82401844067) (f:=36) (t:=651)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 20760 < H ∧ 93501918273 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=23)
-      (W:=37) (C:=90047272934) (f:=36) (t:=670)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 21383 < H ∧ 102071204357 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=23)
-      (W:=37) (C:=98399846151) (f:=36) (t:=691)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  have z : 22025 < H ∧ 111442739528 ≤ w :=
-    high_advance (U:=4457709582) (T:=405246326) (L:=870) (m:=11) (M:=24)
-      (W:=37) (C:=107531637018) (f:=36) (t:=711)
-      span cube hc cp ph hs sep eq cap lag z r0 (by decide +kernel)
-  -- H above 22025 through 27906, stride 630.
-  have z : 22686 < H ∧ 121664727702 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=25)
-      (W:=37) (C:=117506606471) (f:=36) (t:=733)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  have z : 23367 < H ∧ 132834457333 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=26)
-      (W:=37) (C:=128409564147) (f:=36) (t:=755)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  have z : 24069 < H ∧ 142051124959 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=26)
-      (W:=38) (C:=137438977541) (f:=37) (t:=777)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  have z : 24792 < H ∧ 154089766964 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=27)
-      (W:=38) (C:=149218941764) (f:=37) (t:=801)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  have z : 25536 < H ∧ 168243616648 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=28)
-      (W:=38) (C:=163060162539) (f:=37) (t:=825)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  have z : 26303 < H ∧ 183713669477 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=29)
-      (W:=38) (C:=178198938565) (f:=37) (t:=850)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  have z : 27093 < H ∧ 200614715345 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=30)
-      (W:=38) (C:=194742412262) (f:=37) (t:=875)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  have z : 27906 < H ∧ 219048739743 ≤ w :=
-    high_advance (U:=6845273117) (T:=427829570) (L:=870) (m:=16) (M:=31)
-      (W:=38) (C:=212805094430) (f:=37) (t:=902)
-      span cube hc cp ph hs sep eq cap lag z r1 (by decide +kernel)
-  -- H above 27906 through 38635, stride 630.
-  have z : 28744 < H ∧ 239202708291 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=32)
-      (W:=38) (C:=232557773112) (f:=37) (t:=929)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 29607 < H ∧ 261210109730 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=33)
-      (W:=38) (C:=254139666422) (f:=37) (t:=957)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 30496 < H ∧ 282327526592 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=33)
-      (W:=39) (C:=274877937440) (f:=38) (t:=985)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 31411 < H ∧ 303286928606 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=35)
-      (W:=39) (C:=295496714092) (f:=38) (t:=1015)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 32354 < H ∧ 331203001330 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=36)
-      (W:=39) (C:=322917296827) (f:=38) (t:=1046)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 33325 < H ∧ 361692795931 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=37)
-      (W:=39) (C:=352872518100) (f:=38) (t:=1077)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 34325 < H ∧ 394990247498 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=38)
-      (W:=39) (C:=385601751318) (f:=38) (t:=1109)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 35355 < H ∧ 431350383616 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=39)
-      (W:=39) (C:=421366381312) (f:=38) (t:=1143)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 36416 < H ∧ 471078544034 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=40)
-      (W:=39) (C:=460451695830) (f:=38) (t:=1177)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 37509 < H ∧ 514480230049 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=41)
-      (W:=39) (C:=503168924459) (f:=38) (t:=1212)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  have z : 38635 < H ∧ 561784195324 ≤ w :=
-    high_advance (U:=12767822621) (T:=751048390) (L:=870) (m:=17) (M:=43)
-      (W:=40) (C:=549755852523) (f:=39) (t:=1249)
-      span cube hc cp ph hs sep eq cap lag z r2 (by decide +kernel)
-  -- H above 38635 through 50415, stride 630.
-  have z : 39795 < H ∧ 597946520912 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=44)
-      (W:=40) (C:=585479734936) (f:=39) (t:=1286)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 40989 < H ∧ 653038097020 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=45)
-      (W:=40) (C:=639776535617) (f:=39) (t:=1325)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 42219 < H ∧ 713226531804 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=47)
-      (W:=40) (C:=699117485451) (f:=39) (t:=1365)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 43486 < H ∧ 778980182423 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=48)
-      (W:=40) (C:=763967212525) (f:=39) (t:=1406)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 44791 < H ∧ 850808378681 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=49)
-      (W:=40) (C:=834831081633) (f:=39) (t:=1448)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 46135 < H ∧ 929253215435 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=51)
-      (W:=40) (C:=912258477113) (f:=39) (t:=1492)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 47520 < H ∧ 1015002828012 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=52)
-      (W:=40) (C:=996909254209) (f:=39) (t:=1536)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 48946 < H ∧ 1108618131048 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=54)
-      (W:=41) (C:=1089376363463) (f:=39) (t:=1583)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  have z : 50415 < H ∧ 1180624857325 ≤ w :=
-    high_advance (U:=20788964914) (T:=769961664) (L:=870) (m:=27) (M:=56)
-      (W:=41) (C:=1160674010772) (f:=40) (t:=1630)
-      span cube hc cp ph hs sep eq cap lag z r3 (by decide +kernel)
-  -- H above 50415 through 65536, stride 630.
-  have z : 51928 < H ∧ 1289568245813 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=57)
-      (W:=41) (C:=1268340127388) (f:=40) (t:=1679)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
-  have z : 53486 < H ∧ 1408554696125 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=59)
-      (W:=41) (C:=1385961937139) (f:=40) (t:=1729)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
-  have z : 55091 < H ∧ 1538551072138 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=61)
-      (W:=41) (C:=1514512664861) (f:=40) (t:=1781)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
-  have z : 56744 < H ∧ 1680542591228 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=63)
-      (W:=41) (C:=1654972501299) (f:=40) (t:=1835)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
-  have z : 58447 < H ∧ 1835705321819 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=65)
-      (W:=41) (C:=1808496254830) (f:=40) (t:=1890)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
-  have z : 60201 < H ∧ 2005198318941 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=67)
-      (W:=41) (C:=1976250787562) (f:=40) (t:=1947)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
-  have z : 62008 < H ∧ 2190412545775 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=69)
-      (W:=41) (C:=2159603937955) (f:=40) (t:=2005)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
-  have z : 63869 < H ∧ 2334339125207 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=71)
-      (W:=42) (C:=2302382218906) (f:=41) (t:=2065)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
+  have w0 := r0
+  have w1 := fast_widen (U:=4850000000) (T:=285294118) (V:=346428572)
+    (L:=509) (R:=719) w0 (by decide) r1
+  have w2 := fast_widen (U:=4850000000) (T:=346428572) (V:=373076924)
+    (L:=719) (R:=1139) w1 (by decide) r2
+  have w3 := fast_widen (U:=4850000000) (T:=373076924) (V:=485000000)
+    (L:=1139) (R:=1349) w2 (by decide) r3
+  have w4 := r4
+  have w5 := fast_widen (U:=20414000000) (T:=559287672) (V:=756074075)
+    (L:=509) (R:=719) w4 (by decide) r5
+  have w6 := fast_widen (U:=20414000000) (T:=756074075) (V:=927909091)
+    (L:=719) (R:=1349) w5 (by decide) r6
+  have w7 := fast_widen (U:=20414000000) (T:=927909091) (V:=1134111112)
+    (L:=1349) (R:=1559) w6 (by decide) r7
+  have w8 := fast_widen (U:=20414000000) (T:=1134111112) (V:=1275875000)
+    (L:=1559) (R:=1769) w7 (by decide) r8
+  have w9 := fast_widen (U:=20414000000) (T:=1275875000) (V:=1458142858)
+    (L:=1769) (R:=1979) w8 (by decide) r9
+  have z : 16712 < H ∧ 50548953992 ≤ w :=
+    fast_advance (U:=4850000000) (T:=485000000) (L:=1349) (m:=10) (M:=10)
+      (W:=36) (C:=48317928267) (f:=35) (t:=545)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 17047 < H ∧ 53607978632 ≤ w :=
+    fast_advance (U:=4850000000) (T:=485000000) (L:=1349) (m:=10) (M:=11)
+      (W:=36) (C:=51282229913) (f:=35) (t:=556)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 17388 < H ∧ 56846829627 ≤ w :=
+    fast_advance (U:=4850000000) (T:=485000000) (L:=1349) (m:=11) (M:=11)
+      (W:=36) (C:=54421675309) (f:=35) (t:=567)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 17736 < H ∧ 60284923645 ≤ w :=
+    fast_advance (U:=4850000000) (T:=485000000) (L:=1349) (m:=11) (M:=12)
+      (W:=36) (C:=57755061052) (f:=35) (t:=578)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 18091 < H ∧ 63928493414 ≤ w :=
+    fast_advance (U:=4850000000) (T:=485000000) (L:=1349) (m:=12) (M:=13)
+      (W:=36) (C:=61292978004) (f:=35) (t:=590)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 18453 < H ∧ 67793195929 ≤ w :=
+    fast_advance (U:=4850000000) (T:=373076924) (L:=1139) (m:=13) (M:=13)
+      (W:=36) (C:=65046501328) (f:=35) (t:=602)
+      span cube hc cp ph hs sep eq cap lag z w2 (by decide +kernel)
+  have z : 18823 < H ∧ 71569820870 ≤ w :=
+    fast_advance (U:=4850000000) (T:=373076924) (L:=1139) (m:=13) (M:=14)
+      (W:=37) (C:=68719495559) (f:=36) (t:=614)
+      span cube hc cp ph hs sep eq cap lag z w2 (by decide +kernel)
+  have z : 19200 < H ∧ 74135938439 ≤ w :=
+    fast_advance (U:=4850000000) (T:=346428572) (L:=719) (m:=14) (M:=15)
+      (W:=37) (C:=71234801809) (f:=36) (t:=626)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 19584 < H ∧ 78617092158 ≤ w :=
+    fast_advance (U:=4850000000) (T:=346428572) (L:=719) (m:=15) (M:=16)
+      (W:=37) (C:=75594940767) (f:=36) (t:=639)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 19976 < H ∧ 83380445616 ≤ w :=
+    fast_advance (U:=4850000000) (T:=346428572) (L:=719) (m:=16) (M:=17)
+      (W:=37) (C:=80225810498) (f:=36) (t:=651)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 20376 < H ∧ 88431375281 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=17) (M:=18)
+      (W:=37) (C:=85142288063) (f:=36) (t:=664)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 20784 < H ∧ 93785386984 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=18) (M:=19)
+      (W:=37) (C:=90359936750) (f:=36) (t:=678)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 21200 < H ∧ 99469219388 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=19) (M:=20)
+      (W:=37) (C:=95895029252) (f:=36) (t:=691)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 21624 < H ∧ 105489739468 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=20) (M:=21)
+      (W:=37) (C:=101764571329) (f:=36) (t:=705)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 22057 < H ∧ 111885383288 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=21) (M:=23)
+      (W:=37) (C:=108001014602) (f:=36) (t:=719)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 22499 < H ∧ 118671186888 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=23) (M:=24)
+      (W:=37) (C:=114624683505) (f:=36) (t:=734)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 22949 < H ∧ 125857655244 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=24) (M:=25)
+      (W:=37) (C:=121640948235) (f:=36) (t:=749)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 23408 < H ∧ 133482539587 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=25) (M:=27)
+      (W:=37) (C:=129086677327) (f:=36) (t:=764)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 23877 < H ∧ 141587187729 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=27) (M:=29)
+      (W:=38) (C:=137002272540) (f:=36) (t:=779)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 24355 < H ∧ 146115845274 ≤ w :=
+    fast_advance (U:=4850000000) (T:=346428572) (L:=719) (m:=29) (M:=30)
+      (W:=38) (C:=141466520036) (f:=37) (t:=794)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 24843 < H ∧ 154988520894 ≤ w :=
+    fast_advance (U:=4850000000) (T:=346428572) (L:=719) (m:=30) (M:=31)
+      (W:=38) (C:=150141718979) (f:=37) (t:=810)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 25340 < H ∧ 164382209253 ≤ w :=
+    fast_advance (U:=4850000000) (T:=346428572) (L:=719) (m:=31) (M:=33)
+      (W:=38) (C:=159334233174) (f:=37) (t:=827)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 25847 < H ∧ 174356815830 ≤ w :=
+    fast_advance (U:=4850000000) (T:=346428572) (L:=719) (m:=33) (M:=35)
+      (W:=38) (C:=169090687035) (f:=37) (t:=843)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 26364 < H ∧ 184930746923 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=35) (M:=38)
+      (W:=38) (C:=179441613875) (f:=37) (t:=860)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 26892 < H ∧ 196164455579 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=38) (M:=40)
+      (W:=38) (C:=190440171079) (f:=37) (t:=877)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 27430 < H ∧ 208064790598 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=40) (M:=42)
+      (W:=38) (C:=202100168510) (f:=37) (t:=895)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 27979 < H ∧ 220697275462 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=42) (M:=45)
+      (W:=38) (C:=214479513239) (f:=37) (t:=913)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 28539 < H ∧ 234101628334 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=45) (M:=48)
+      (W:=38) (C:=227617423318) (f:=37) (t:=931)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 29110 < H ∧ 248312158136 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=48) (M:=51)
+      (W:=38) (C:=241554906030) (f:=37) (t:=950)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 29693 < H ∧ 263405791501 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=51) (M:=54)
+      (W:=38) (C:=256360717860) (f:=37) (t:=969)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 30287 < H ∧ 279403315548 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=54) (M:=57)
+      (W:=39) (C:=272055816127) (f:=37) (t:=988)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 30893 < H ∧ 288566323101 ≤ w :=
+    fast_advance (U:=4850000000) (T:=285294118) (L:=509) (m:=57) (M:=59)
+      (W:=39) (C:=281117331923) (f:=38) (t:=1008)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 31511 < H ∧ 306094888915 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1458142858) (L:=1979) (m:=14) (M:=14)
+      (W:=39) (C:=298327936601) (f:=38) (t:=1028)
+      span cube hc cp ph hs sep eq cap lag z w9 (by decide +kernel)
+  have z : 32142 < H ∧ 324705301079 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1458142858) (L:=1979) (m:=14) (M:=15)
+      (W:=39) (C:=316611040984) (f:=38) (t:=1049)
+      span cube hc cp ph hs sep eq cap lag z w9 (by decide +kernel)
+  have z : 32785 < H ∧ 344433354587 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1458142858) (L:=1979) (m:=15) (M:=16)
+      (W:=39) (C:=335995087483) (f:=38) (t:=1070)
+      span cube hc cp ph hs sep eq cap lag z w9 (by decide +kernel)
+  have z : 33441 < H ∧ 365370696920 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1275875000) (L:=1769) (m:=16) (M:=17)
+      (W:=39) (C:=356570269760) (f:=38) (t:=1091)
+      span cube hc cp ph hs sep eq cap lag z w8 (by decide +kernel)
+  have z : 34110 < H ∧ 387574318230 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1275875000) (L:=1769) (m:=17) (M:=18)
+      (W:=39) (C:=378401211942) (f:=38) (t:=1113)
+      span cube hc cp ph hs sep eq cap lag z w8 (by decide +kernel)
+  have z : 34793 < H ∧ 411147437530 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1134111112) (L:=1559) (m:=18) (M:=20)
+      (W:=39) (C:=401590092719) (f:=38) (t:=1136)
+      span cube hc cp ph hs sep eq cap lag z w7 (by decide +kernel)
+  have z : 35489 < H ∧ 436145570757 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1134111112) (L:=1559) (m:=20) (M:=21)
+      (W:=39) (C:=426175661302) (f:=38) (t:=1158)
+      span cube hc cp ph hs sep eq cap lag z w7 (by decide +kernel)
+  have z : 36199 < H ∧ 462655594356 ≤ w :=
+    fast_advance (U:=20414000000) (T:=1134111112) (L:=1559) (m:=21) (M:=22)
+      (W:=39) (C:=452269265687) (f:=38) (t:=1182)
+      span cube hc cp ph hs sep eq cap lag z w7 (by decide +kernel)
+  have z : 36923 < H ∧ 490786079553 ≤ w :=
+    fast_advance (U:=20414000000) (T:=927909091) (L:=1349) (m:=22) (M:=24)
+      (W:=39) (C:=479952541333) (f:=38) (t:=1205)
+      span cube hc cp ph hs sep eq cap lag z w6 (by decide +kernel)
+  have z : 37662 < H ∧ 520646718343 ≤ w :=
+    fast_advance (U:=20414000000) (T:=927909091) (L:=1349) (m:=24) (M:=25)
+      (W:=39) (C:=509351383978) (f:=38) (t:=1229)
+      span cube hc cp ph hs sep eq cap lag z w6 (by decide +kernel)
+  have z : 38416 < H ∧ 552331885238 ≤ w :=
+    fast_advance (U:=20414000000) (T:=927909091) (L:=1349) (m:=25) (M:=27)
+      (W:=40) (C:=540559843673) (f:=38) (t:=1254)
+      span cube hc cp ph hs sep eq cap lag z w6 (by decide +kernel)
+  have z : 39185 < H ∧ 570914029704 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=27) (M:=27)
+      (W:=40) (C:=558966646921) (f:=39) (t:=1279)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 39969 < H ∧ 605644523204 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=27) (M:=29)
+      (W:=40) (C:=593193232929) (f:=39) (t:=1305)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 40769 < H ∧ 642512071847 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=29) (M:=31)
+      (W:=40) (C:=629530123235) (f:=39) (t:=1331)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 41585 < H ∧ 681622618438 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=31) (M:=33)
+      (W:=40) (C:=668092283100) (f:=39) (t:=1358)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 42417 < H ∧ 723107069941 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=33) (M:=35)
+      (W:=40) (C:=708999917238) (f:=39) (t:=1385)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 43266 < H ∧ 767145371346 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=35) (M:=37)
+      (W:=40) (C:=752430815703) (f:=39) (t:=1412)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 44132 < H ∧ 813854754018 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=37) (M:=39)
+      (W:=40) (C:=798522510390) (f:=39) (t:=1441)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 45015 < H ∧ 863400806249 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=39) (M:=42)
+      (W:=40) (C:=847418805498) (f:=39) (t:=1470)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 45916 < H ∧ 915994930484 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=42) (M:=44)
+      (W:=40) (C:=899328744684) (f:=39) (t:=1499)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 46835 < H ∧ 971791107997 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=44) (M:=47)
+      (W:=40) (C:=954416427669) (f:=39) (t:=1529)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 47772 < H ∧ 1030961542980 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=47) (M:=50)
+      (W:=40) (C:=1012853427962) (f:=39) (t:=1560)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 48728 < H ∧ 1093765519773 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=50) (M:=53)
+      (W:=40) (C:=1074885217108) (f:=39) (t:=1591)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 49703 < H ∧ 1131360267993 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=53) (M:=55)
+      (W:=41) (C:=1112189407964) (f:=40) (t:=1623)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 50698 < H ∧ 1200321785080 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=55) (M:=58)
+      (W:=41) (C:=1180329948057) (f:=40) (t:=1655)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 51712 < H ∧ 1273420669633 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=58) (M:=62)
+      (W:=41) (C:=1252578488090) (f:=40) (t:=1688)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 52747 < H ∧ 1351028990334 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=62) (M:=66)
+      (W:=41) (C:=1329303768660) (f:=40) (t:=1722)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 53802 < H ∧ 1433313110509 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=66) (M:=70)
+      (W:=41) (C:=1410672511100) (f:=40) (t:=1757)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 54879 < H ∧ 1520700658056 ≤ w :=
+    fast_advance (U:=20414000000) (T:=756074075) (L:=719) (m:=70) (M:=74)
+      (W:=41) (C:=1497095516777) (f:=40) (t:=1792)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 55977 < H ∧ 1613371349982 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=74) (M:=79)
+      (W:=41) (C:=1588765498548) (f:=40) (t:=1828)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 57097 < H ∧ 1711710408761 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=79) (M:=83)
+      (W:=41) (C:=1686051405392) (f:=40) (t:=1864)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 58239 < H ∧ 1815995059089 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=83) (M:=88)
+      (W:=41) (C:=1789256767532) (f:=40) (t:=1902)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 59404 < H ∧ 1926669049489 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=88) (M:=94)
+      (W:=41) (C:=1898794689579) (f:=40) (t:=1940)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 60593 < H ∧ 2044164009247 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=94) (M:=100)
+      (W:=41) (C:=2015107898889) (f:=40) (t:=1979)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 61805 < H ∧ 2168761683620 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=100) (M:=106)
+      (W:=41) (C:=2138463152703) (f:=40) (t:=2018)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 63042 < H ∧ 2244878011882 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=106) (M:=109)
+      (W:=42) (C:=2214098927218) (f:=41) (t:=2059)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 64303 < H ∧ 2381725634103 ≤ w :=
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=109) (M:=116)
+      (W:=42) (C:=2349637030954) (f:=41) (t:=2100)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
   have z : 65536 < H ∧ 2520994705244 ≤ w :=
-    high_advance (U:=34838032112) (T:=1055697943) (L:=870) (m:=33) (M:=73)
-      (W:=42) (C:=2487407070756) (f:=41) (t:=2128)
-      span cube hc cp ph hs sep eq cap lag z r4 (by decide +kernel)
+    fast_advance (U:=20414000000) (T:=559287672) (L:=509) (m:=116) (M:=123)
+      (W:=42) (C:=2487407070756) (f:=41) (t:=2142)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
   exact z
 
 end KaneFinite
@@ -16742,110 +16926,6 @@ theorem small {a c w H h : ℕ} (pa : 0 < a) (span : H = c-a)
   have cc : c < 2320000 := endpoint (m:=21) cap span cube (by decide) (by decide)
   exact short_cut (E:=400) (by omega) sep ph hs (by decide) (by omega) z cc
     (by decide +kernel) (by decide +kernel) (by decide +kernel) eq
-
-end KaneFinite
-end
-
-/- Source module ThinLink -/
-section
-namespace KaneFinite
-
-set_option maxHeartbeats 1500000 in
-theorem after_4096_from {a c w H h : ℕ} (pa : 0 < a) (span : H = c-a)
-    (low : 4096 < H) (cap : H ≤ 8500000) (ph : 0 < h) (hs : h ≤ H)
-    (sep : c ≤ w-h) (bound : w < 2*c^(Nat.log 2 H+1))
-    (cube : 4*((a:ℝ)+1)*Real.log ((a:ℝ)+1) ≤ (H:ℝ)^3)
-    (eq : c.descFactorial H = w.descFactorial h)
-    (root : Windows 420 1072324050 2000)
-    (r0 : Windows 1072324050 1359958154 4020)
-    (r1 : Windows 449982293 599976031 1080)
-    (r2 : Windows 553093022 691366060 870)
-    (r3 : Windows 914999700 1143749355 1080)
-    (r4 : Windows 1278944463 1534733182 870)
-    (r5 : Windows 1991482345 2323395890 1080)
-    (r6 : Windows 2698468413 3083963747 1080)
-    (r7 : Windows 3503101919 3892335346 1080) : 16384 < H ∧ 49043411741 ≤ w := by
-  have hc : H ≤ c := by omega
-  have cp : 0 < c := by omega
-  have hw : h ≤ w := by omega
-  have fit := KaneRange.power hc (by omega : c ≤ w) hs eq
-  by_cases high : 2^36 ≤ w
-  · have ans : 16384 < H := by
-        by_contra! short
-        have hw' := KaneRange.ceiling pa span (by omega) cap ph hs sep bound cube eq
-        have lag : H < h+64 :=
-          KaneRange.deficit hw hs eq (hw'.trans (show 3900000000000000000 < 2^62 by decide))
-            (by decide) (by decide) (by decide)
-        have cc : c < 45528448176 :=
-          KaneRange.endpoint (m:=35) short span cube (by decide) (by decide)
-        exact high.not_gt (shrink (E:=4096) fit cp ph hs low.le lag cc
-          (by decide) (by decide) (by decide +kernel))
-    exact ⟨ans,(by decide : 49043411741 ≤ 2^36).trans high⟩
-  have top := Nat.lt_of_not_ge high
-  have lag : H ≤ h+39 := by
-    have k : H < h+40 := KaneRange.deficit hw hs eq top (by decide) (by decide) (by decide)
-    omega
-  have start : 1072324050 ≤ w := by
-    by_contra! b
-    obtain ⟨p,pl,pr,pp⟩ := root w (by omega) b
-    exact KaneRange.prime_free hc hw sep eq p (by omega) pr pp
-
-  have h0 : 1359958154 ≤ w :=
-    direct_step (W:=31) (K:=31) hc hs sep eq low start r0
-      (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l0 : 4432 < H :=
-    push_step (C:=1073746256) (m:=30) (t:=88) span cube cp ph fit lag low h0
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  have h1 : 2249906061 ≤ w :=
-    single_step (W:=32) (K:=33) (U:=449981213) (T:=149993738) (L:=1080) (M:=4) (m:=3)
-      hc cp hs sep eq cap l0 h0 r1 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l1 : 5344 < H :=
-    push_step (C:=1843190702) (m:=30) (t:=107) span cube cp ph fit lag l0 h1
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  have h2 : 3871645063 ≤ w :=
-    single_step (W:=32) (K:=33) (U:=553092152) (T:=138273038) (L:=870) (M:=6) (m:=4)
-      hc cp hs sep eq cap l1 h1 r2 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l2 : 6544 < H :=
-    push_step (C:=3275366960) (m:=31) (t:=131) span cube cp ph fit lag l1 h2
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  have h3 : 6404990336 ≤ w :=
-    single_step (W:=33) (K:=35) (U:=914998620) (T:=228749655) (L:=1080) (M:=6) (m:=4)
-      hc cp hs sep eq cap l2 h2 r3 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l3 : 7888 < H :=
-    push_step (C:=5557023865) (m:=32) (t:=158) span cube cp ph fit lag l2 h3
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  have h4 : 11978468160 ≤ w :=
-    single_step (W:=34) (K:=35) (U:=1278943593) (T:=255788719) (L:=870) (M:=9) (m:=5)
-      hc cp hs sep eq cap l3 h3 r4 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l4 : 9904 < H :=
-    push_step (C:=10666189036) (m:=33) (t:=199) span cube cp ph fit lag l3 h4
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  have h5 : 19914812646 ≤ w :=
-    single_step (W:=35) (K:=37) (U:=1991481265) (T:=331913545) (L:=1080) (M:=9) (m:=6)
-      hc cp hs sep eq cap l4 h4 r5 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l5 : 11920 < H :=
-    push_step (C:=18048497513) (m:=34) (t:=240) span cube cp ph fit lag l4 h5
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  have h6 : 32381607990 ≤ w :=
-    single_step (W:=35) (K:=37) (U:=2698467333) (T:=385495334) (L:=1080) (M:=11) (m:=7)
-      hc cp hs sep eq cap l5 h5 r6 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l6 : 14080 < H :=
-    push_step (C:=29745424481) (m:=34) (t:=284) span cube cp ph fit lag l5 h6
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  have h7 : 49043411741 ≤ w :=
-    single_step (W:=36) (K:=39) (U:=3503100839) (T:=389233427) (L:=1080) (M:=13) (m:=9)
-      hc cp hs sep eq cap l6 h6 r7 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have l7 : 16384 < H :=
-    push_step (C:=45528448176) (m:=35) (t:=330) span cube cp ph fit lag l6 h7
-      (by decide) (by decide) (by decide) (by decide +kernel)
-  exact ⟨l7,h7⟩
 
 end KaneFinite
 end
@@ -17266,51 +17346,556 @@ lemma verified189477 : Supported m189477 189477 :=
 end KaneFinite.Rush
 end
 
+/- Source module LitePairWindow -/
+section
+namespace KaneFinite.PairWin
+
+/- The first prime in either of two successive revolutions of the wheel.
+   Only the certificates of successful searches are used by the proof. -/
+def look (f : ℕ → ℕ) (M : ℕ) : ℕ :=
+  let a := scan f M 48 wheel
+  bif Nat.ble a 209 then a
+    else Nat.add 210 (scan (fun i => f (Nat.add 210 i)) M 48 wheel)
+
+lemma look_ok {f : ℕ → ℕ} {M : ℕ} (short : look f M ≤ 420) :
+    Nat.gcd (f (look f M)) M = 1 := by
+  unfold look at short ⊢
+  dsimp only at short ⊢
+  cases e : Nat.ble (scan f M 48 wheel) 209 <;>
+    simp only [e, Bool.cond_false, Bool.cond_true] at short ⊢
+  · change 210 + scan (fun i => f (Nat.add 210 i)) M 48 wheel ≤ 420 at short
+    exact scan_ok (f:=fun i => f (Nat.add 210 i)) (m:=M) (n:=48) (t:=wheel)
+      (show scan (fun i => f (Nat.add 210 i)) M 48 wheel < 100000000 by omega)
+  exact scan_ok (by omega : scan f M 48 wheel < 100000000)
+
+def join (M x s : ℕ) : ℕ :=
+  let a := look (Nat.sub x) M
+  let b := look (Nat.add x) M
+  (Nat.ble (Nat.add a b) (max (s+89) 420) &&
+    Nat.ble a 420 && Nat.ble b 420).toNat
+
+def test (M x s : ℕ) : ℕ :=
+  bif Nat.beq (Nat.gcd (Nat.add x 1) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 11) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 13) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 17) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 19) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 23) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 29) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 31) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 37) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 41) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 43) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 47) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 53) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 59) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 61) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 67) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 71) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 73) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 79) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 83) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x 89) M) 1 then 1 else
+  join M x s
+
+/- If the central prime is absent, bridge the interval by consecutive primes
+   on opposite sides of x. The gap between them is checked in this case. -/
+lemma point {M x s L w : ℕ} (lx : 421 < x) (left : x+89 ≤ w)
+    (right : w < x+s+89) (sl : max (s+89) 420 ≤ L)
+    (ok : test M x s = 1) :
+    ∃ y : ℕ, y ≤ w ∧ w < y+L ∧ 1 < y ∧ y ≤ x+420 ∧ Nat.gcd y M = 1 := by
+  have sa : s+89 ≤ L := (le_max_left _ _).trans sl
+  unfold test at ok
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+1,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+11,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+13,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+17,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+19,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+23,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+29,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+31,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+37,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+41,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+43,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+47,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+53,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+59,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+61,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+67,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+71,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+73,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+79,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+83,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact ⟨x+89,by omega,by omega,by omega,by omega,Nat.eq_of_beq_eq_true h⟩
+  let a := look (Nat.sub x) M
+  let b := look (Nat.add x) M
+  have good : (Nat.ble (Nat.add a b) (max (s+89) 420) &&
+      Nat.ble a 420 && Nat.ble b 420) = true := by
+    cases e : (Nat.ble (Nat.add a b) (max (s+89) 420) &&
+        Nat.ble a 420 && Nat.ble b 420)
+    · change (Nat.ble (Nat.add a b) (max (s+89) 420) &&
+        Nat.ble a 420 && Nat.ble b 420).toNat = 1 at ok
+      rw [e] at ok
+      contradiction
+    rfl
+  simp only [Bool.and_eq_true] at good
+  have pa : a ≤ 420 := Nat.le_of_ble_eq_true good.1.2
+  have pb : b ≤ 420 := Nat.le_of_ble_eq_true good.2
+  have gap : a+b ≤ L := le_trans (Nat.le_of_ble_eq_true good.1.1) sl
+  by_cases late : x+b ≤ w
+  · exact ⟨x+b,late,by omega,by omega,by omega,look_ok (f:=Nat.add x) pb⟩
+  exact ⟨x-a,by omega,by omega,by omega,by omega,look_ok (f:=Nat.sub x) pa⟩
+
+def block (n M s d : ℕ) : Bool :=
+  Nat.beq (tree (fun i => test M (tick s d i) s) n 0) 1
+
+theorem cover {B M n s d L : ℕ} (good : Rush.Supported M B)
+    (sp : 0 < s) (sl : max (s+89) 420 ≤ L) (_sz : L < 100000000)
+    (lo : 421 < s*d) (hi : s*(d+2^n)+420 ≤ B^2)
+    (cert : block n M s d = true) :
+    Windows (s*d+89) (s*(d+2^n)+89) L := by
+  intro w l h
+  let r := w-89
+  have e : w = r + 89 := by unfold r; omega
+  have p : d ≤ r/s := (Nat.le_div_iff_mul_le sp).mpr (by rw [Nat.mul_comm];omega)
+  have q : r/s < d+2^n := (Nat.div_lt_iff_lt_mul sp).mpr (by rw [Nat.mul_comm];omega)
+  have ev : tree (fun i => test M (tick s d i) s) n 0 = 1 := Nat.eq_of_beq_eq_true cert
+  have dd : test M (tick s d (r/s-d)) s ∣ 1 := ev ▸
+    (tree_dvd (f:=fun i => test M (tick s d i) s) (n:=n) (Nat.zero_le (r/s-d)) (by omega))
+  have at_tick : tick s d (r/s-d) = s*(r/s) := congrArg (s*·) (by omega : d+(r/s-d) = r/s)
+  rw [at_tick] at dd
+  let x := s*(r/s)
+  have hx : x ≤ r := Nat.mul_div_le _ _
+  have xl : r < x+s := by
+    have a := (Nat.div_lt_iff_lt_mul sp).mp (Nat.lt_succ_self (r/s))
+    rw [Nat.succ_mul, Nat.mul_comm (r/s)] at a
+    exact a
+  have large : 421 < x := lo.trans_le (Nat.mul_le_mul_left _ p)
+  have below : x ≤ s*(d+2^n) := Nat.mul_le_mul_left _ q.le
+  obtain ⟨y,ya,yb,one,small,cop⟩ :=
+    point (w:=w) large (by omega) (by omega) sl (Nat.eq_one_of_dvd_one dd)
+  exact ⟨y,by omega,ya,Rush.sound good one (by omega) cop⟩
+
+end KaneFinite.PairWin
+end
+
+/- Source module LiteQuick -/
+section
+namespace KaneFinite.Quick
+
+def strideInv (s : ℕ) : ℕ := Nat.mul (Nat.div 80015040000 s) 0x221b27b9bfd44e1f143e2afde8fa72e7e75e3925146a767393ce73cb32e4fc3e80c90540912413a1edd5d2c1c5ec44155ee7846a8340a12c07991a64ddc235d8954bed3dd1843d5969bdcbcc642b2848a225cf63ec5d5c42ed3a6aa05f2d12229827d9065f5b7069f9eb9f2918d9fa9dc355403b6fec06f35fb394a5478431273edbca764669e16703a6264e3323c639572168c61d3fb885ffd27b666e4d6435ff7a019453249acfaede21f70d60b4f645cf7a59cd172295fa1719497958a085000fb0d7596b3cc5905a956e3d17672a997a6823833d57129e57bebc62b825b01c771c8cc6602a547d8ac5fbe709ee6f457cee52b82847c6dd939d2b8859be2fa0b3a537a67c7e57405a715bbb0d9844f190a5a6444fde421cefbe20064b85bfe8479762424fb9d307ca3d68bf6e1cb4c90b4ed4b4b61460aefc55b931037913aa102e55931fa329d0343410fb0ac77322252ef9456b6bdacba13c8c13725e38d11b951f793f0d03bc34ca25e1d4022921e81bc1e3b394bbb68c0b5ab1e25391501fa8d54ecbb3ffdc18b5773ad036dfbc9c915ae43810ad141be2a6c4cc5a974802d2891c4211ba6989248eda91454d483c2d9e6f64d3560a435da6b26deaaa607466f2e944c9beb916bd32403f5e882ff17d942e1a9757ebbd5927cda5662f546cd6dd0d19e5c77efa1f0593c8634696dc59acb68c7d698ce961dc08f46057bb9eae7c4581941d96afcf7450edf58d92ad81fb69d34626c6957b58e0de0678d6a9469f06b7b5faa3de64d784f4f510e121bb08e5ef50750ac79fcb8948553b4ddac6fe5318ebfbf108767b9c3743e8a9f2b91d11c0c74ced352855d12b33682e0a340b2cddae877c9d4de66e4f239c724624f490273e375664a76ca768efa0ff7c3a80fe8e87bdc0abd92b42cf9db005b62e8ad2a1d370b577b1edd79a35762433945db76c22cc94b2a7863ebf8426574c751df3407b8c0ed2675e46f258d07df671656961d8984d10312d899d04dc4e6767809dc4d386bf45954dfe1c30864b11d02e167567bf9aa2a7c6d449b67e143d7f0f375f24bcfff2c39e84251c0eb4bce95cf426ccdf5fb8ca83a52ad2a259578cd1a2d0221ee2d88a75f15af7d224e0078224994a0b169c1500556d63da769be989947ceaa5990633c5882dfd8
+
+def units (n : ℕ) : ℕ :=
+  Nat.div (Nat.sub (Nat.shiftLeft 1 (Nat.mul n 8)) 1) 255
+
+def maskp (n d inv k p : ℕ) : ℕ :=
+  Nat.shiftRight
+    (Nat.div (Nat.sub (Nat.shiftLeft 1 (Nat.add n p)) 1)
+      (Nat.sub (Nat.shiftLeft 1 p) 1))
+    (Nat.mod (Nat.add (Nat.add n d) (Nat.mul inv k)) p)
+
+def comb0 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 11) (Nat.lor (maskp n d inv k 13) (maskp n d inv k 17))) (Nat.lor (maskp n d inv k 19) (Nat.lor (maskp n d inv k 23) (maskp n d inv k 29)))) (Nat.lor (Nat.lor (maskp n d inv k 31) (Nat.lor (maskp n d inv k 37) (maskp n d inv k 41))) (Nat.lor (maskp n d inv k 43) (Nat.lor (maskp n d inv k 47) (maskp n d inv k 53))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 59) (Nat.lor (maskp n d inv k 61) (maskp n d inv k 67))) (Nat.lor (maskp n d inv k 71) (Nat.lor (maskp n d inv k 73) (maskp n d inv k 79)))) (Nat.lor (Nat.lor (maskp n d inv k 83) (Nat.lor (maskp n d inv k 89) (maskp n d inv k 97))) (Nat.lor (Nat.lor (maskp n d inv k 101) (maskp n d inv k 103)) (Nat.lor (maskp n d inv k 107) (maskp n d inv k 109)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 113) (Nat.lor (maskp n d inv k 127) (maskp n d inv k 131))) (Nat.lor (maskp n d inv k 137) (Nat.lor (maskp n d inv k 139) (maskp n d inv k 149)))) (Nat.lor (Nat.lor (maskp n d inv k 151) (Nat.lor (maskp n d inv k 157) (maskp n d inv k 163))) (Nat.lor (maskp n d inv k 167) (Nat.lor (maskp n d inv k 173) (maskp n d inv k 179))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 181) (Nat.lor (maskp n d inv k 191) (maskp n d inv k 193))) (Nat.lor (maskp n d inv k 197) (Nat.lor (maskp n d inv k 199) (maskp n d inv k 211)))) (Nat.lor (Nat.lor (maskp n d inv k 223) (Nat.lor (maskp n d inv k 227) (maskp n d inv k 229))) (Nat.lor (Nat.lor (maskp n d inv k 233) (maskp n d inv k 239)) (Nat.lor (maskp n d inv k 241) (maskp n d inv k 251))))))
+
+def comb50 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 257) (Nat.lor (maskp n d inv k 263) (maskp n d inv k 269))) (Nat.lor (maskp n d inv k 271) (Nat.lor (maskp n d inv k 277) (maskp n d inv k 281)))) (Nat.lor (Nat.lor (maskp n d inv k 283) (Nat.lor (maskp n d inv k 293) (maskp n d inv k 307))) (Nat.lor (maskp n d inv k 311) (Nat.lor (maskp n d inv k 313) (maskp n d inv k 317))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 331) (Nat.lor (maskp n d inv k 337) (maskp n d inv k 347))) (Nat.lor (maskp n d inv k 349) (Nat.lor (maskp n d inv k 353) (maskp n d inv k 359)))) (Nat.lor (Nat.lor (maskp n d inv k 367) (Nat.lor (maskp n d inv k 373) (maskp n d inv k 379))) (Nat.lor (Nat.lor (maskp n d inv k 383) (maskp n d inv k 389)) (Nat.lor (maskp n d inv k 397) (maskp n d inv k 401)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 409) (Nat.lor (maskp n d inv k 419) (maskp n d inv k 421))) (Nat.lor (maskp n d inv k 431) (Nat.lor (maskp n d inv k 433) (maskp n d inv k 439)))) (Nat.lor (Nat.lor (maskp n d inv k 443) (Nat.lor (maskp n d inv k 449) (maskp n d inv k 457))) (Nat.lor (maskp n d inv k 461) (Nat.lor (maskp n d inv k 463) (maskp n d inv k 467))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 479) (Nat.lor (maskp n d inv k 487) (maskp n d inv k 491))) (Nat.lor (maskp n d inv k 499) (Nat.lor (maskp n d inv k 503) (maskp n d inv k 509)))) (Nat.lor (Nat.lor (maskp n d inv k 521) (Nat.lor (maskp n d inv k 523) (maskp n d inv k 541))) (Nat.lor (Nat.lor (maskp n d inv k 547) (maskp n d inv k 557)) (Nat.lor (maskp n d inv k 563) (maskp n d inv k 569))))))
+
+def comb100 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 571) (Nat.lor (maskp n d inv k 577) (maskp n d inv k 587))) (Nat.lor (maskp n d inv k 593) (Nat.lor (maskp n d inv k 599) (maskp n d inv k 601)))) (Nat.lor (Nat.lor (maskp n d inv k 607) (Nat.lor (maskp n d inv k 613) (maskp n d inv k 617))) (Nat.lor (maskp n d inv k 619) (Nat.lor (maskp n d inv k 631) (maskp n d inv k 641))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 643) (Nat.lor (maskp n d inv k 647) (maskp n d inv k 653))) (Nat.lor (maskp n d inv k 659) (Nat.lor (maskp n d inv k 661) (maskp n d inv k 673)))) (Nat.lor (Nat.lor (maskp n d inv k 677) (Nat.lor (maskp n d inv k 683) (maskp n d inv k 691))) (Nat.lor (Nat.lor (maskp n d inv k 701) (maskp n d inv k 709)) (Nat.lor (maskp n d inv k 719) (maskp n d inv k 727)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 733) (Nat.lor (maskp n d inv k 739) (maskp n d inv k 743))) (Nat.lor (maskp n d inv k 751) (Nat.lor (maskp n d inv k 757) (maskp n d inv k 761)))) (Nat.lor (Nat.lor (maskp n d inv k 769) (Nat.lor (maskp n d inv k 773) (maskp n d inv k 787))) (Nat.lor (maskp n d inv k 797) (Nat.lor (maskp n d inv k 809) (maskp n d inv k 811))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 821) (Nat.lor (maskp n d inv k 823) (maskp n d inv k 827))) (Nat.lor (maskp n d inv k 829) (Nat.lor (maskp n d inv k 839) (maskp n d inv k 853)))) (Nat.lor (Nat.lor (maskp n d inv k 857) (Nat.lor (maskp n d inv k 859) (maskp n d inv k 863))) (Nat.lor (Nat.lor (maskp n d inv k 877) (maskp n d inv k 881)) (Nat.lor (maskp n d inv k 883) (maskp n d inv k 887))))))
+
+def comb150 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 907) (Nat.lor (maskp n d inv k 911) (maskp n d inv k 919))) (Nat.lor (maskp n d inv k 929) (Nat.lor (maskp n d inv k 937) (maskp n d inv k 941)))) (Nat.lor (Nat.lor (maskp n d inv k 947) (Nat.lor (maskp n d inv k 953) (maskp n d inv k 967))) (Nat.lor (maskp n d inv k 971) (Nat.lor (maskp n d inv k 977) (maskp n d inv k 983))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 991) (Nat.lor (maskp n d inv k 997) (maskp n d inv k 1009))) (Nat.lor (maskp n d inv k 1013) (Nat.lor (maskp n d inv k 1019) (maskp n d inv k 1021)))) (Nat.lor (Nat.lor (maskp n d inv k 1031) (Nat.lor (maskp n d inv k 1033) (maskp n d inv k 1039))) (Nat.lor (Nat.lor (maskp n d inv k 1049) (maskp n d inv k 1051)) (Nat.lor (maskp n d inv k 1061) (maskp n d inv k 1063)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1069) (Nat.lor (maskp n d inv k 1087) (maskp n d inv k 1091))) (Nat.lor (maskp n d inv k 1093) (Nat.lor (maskp n d inv k 1097) (maskp n d inv k 1103)))) (Nat.lor (Nat.lor (maskp n d inv k 1109) (Nat.lor (maskp n d inv k 1117) (maskp n d inv k 1123))) (Nat.lor (maskp n d inv k 1129) (Nat.lor (maskp n d inv k 1151) (maskp n d inv k 1153))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1163) (Nat.lor (maskp n d inv k 1171) (maskp n d inv k 1181))) (Nat.lor (maskp n d inv k 1187) (Nat.lor (maskp n d inv k 1193) (maskp n d inv k 1201)))) (Nat.lor (Nat.lor (maskp n d inv k 1213) (Nat.lor (maskp n d inv k 1217) (maskp n d inv k 1223))) (Nat.lor (Nat.lor (maskp n d inv k 1229) (maskp n d inv k 1231)) (Nat.lor (maskp n d inv k 1237) (maskp n d inv k 1249))))))
+
+def comb200 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1259) (Nat.lor (maskp n d inv k 1277) (maskp n d inv k 1279))) (Nat.lor (maskp n d inv k 1283) (Nat.lor (maskp n d inv k 1289) (maskp n d inv k 1291)))) (Nat.lor (Nat.lor (maskp n d inv k 1297) (Nat.lor (maskp n d inv k 1301) (maskp n d inv k 1303))) (Nat.lor (maskp n d inv k 1307) (Nat.lor (maskp n d inv k 1319) (maskp n d inv k 1321))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1327) (Nat.lor (maskp n d inv k 1361) (maskp n d inv k 1367))) (Nat.lor (maskp n d inv k 1373) (Nat.lor (maskp n d inv k 1381) (maskp n d inv k 1399)))) (Nat.lor (Nat.lor (maskp n d inv k 1409) (Nat.lor (maskp n d inv k 1423) (maskp n d inv k 1427))) (Nat.lor (Nat.lor (maskp n d inv k 1429) (maskp n d inv k 1433)) (Nat.lor (maskp n d inv k 1439) (maskp n d inv k 1447)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1451) (Nat.lor (maskp n d inv k 1453) (maskp n d inv k 1459))) (Nat.lor (maskp n d inv k 1471) (Nat.lor (maskp n d inv k 1481) (maskp n d inv k 1483)))) (Nat.lor (Nat.lor (maskp n d inv k 1487) (Nat.lor (maskp n d inv k 1489) (maskp n d inv k 1493))) (Nat.lor (maskp n d inv k 1499) (Nat.lor (maskp n d inv k 1511) (maskp n d inv k 1523))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1531) (Nat.lor (maskp n d inv k 1543) (maskp n d inv k 1549))) (Nat.lor (maskp n d inv k 1553) (Nat.lor (maskp n d inv k 1559) (maskp n d inv k 1567)))) (Nat.lor (Nat.lor (maskp n d inv k 1571) (Nat.lor (maskp n d inv k 1579) (maskp n d inv k 1583))) (Nat.lor (Nat.lor (maskp n d inv k 1597) (maskp n d inv k 1601)) (Nat.lor (maskp n d inv k 1607) (maskp n d inv k 1609))))))
+
+def comb250 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1613) (Nat.lor (maskp n d inv k 1619) (maskp n d inv k 1621))) (Nat.lor (maskp n d inv k 1627) (Nat.lor (maskp n d inv k 1637) (maskp n d inv k 1657)))) (Nat.lor (Nat.lor (maskp n d inv k 1663) (Nat.lor (maskp n d inv k 1667) (maskp n d inv k 1669))) (Nat.lor (maskp n d inv k 1693) (Nat.lor (maskp n d inv k 1697) (maskp n d inv k 1699))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1709) (Nat.lor (maskp n d inv k 1721) (maskp n d inv k 1723))) (Nat.lor (maskp n d inv k 1733) (Nat.lor (maskp n d inv k 1741) (maskp n d inv k 1747)))) (Nat.lor (Nat.lor (maskp n d inv k 1753) (Nat.lor (maskp n d inv k 1759) (maskp n d inv k 1777))) (Nat.lor (Nat.lor (maskp n d inv k 1783) (maskp n d inv k 1787)) (Nat.lor (maskp n d inv k 1789) (maskp n d inv k 1801)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1811) (Nat.lor (maskp n d inv k 1823) (maskp n d inv k 1831))) (Nat.lor (maskp n d inv k 1847) (Nat.lor (maskp n d inv k 1861) (maskp n d inv k 1867)))) (Nat.lor (Nat.lor (maskp n d inv k 1871) (Nat.lor (maskp n d inv k 1873) (maskp n d inv k 1877))) (Nat.lor (maskp n d inv k 1879) (Nat.lor (maskp n d inv k 1889) (maskp n d inv k 1901))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 1907) (Nat.lor (maskp n d inv k 1913) (maskp n d inv k 1931))) (Nat.lor (maskp n d inv k 1933) (Nat.lor (maskp n d inv k 1949) (maskp n d inv k 1951)))) (Nat.lor (Nat.lor (maskp n d inv k 1973) (Nat.lor (maskp n d inv k 1979) (maskp n d inv k 1987))) (Nat.lor (Nat.lor (maskp n d inv k 1993) (maskp n d inv k 1997)) (Nat.lor (maskp n d inv k 1999) (maskp n d inv k 2003))))))
+
+def comb300 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2011) (Nat.lor (maskp n d inv k 2017) (maskp n d inv k 2027))) (Nat.lor (maskp n d inv k 2029) (Nat.lor (maskp n d inv k 2039) (maskp n d inv k 2053)))) (Nat.lor (Nat.lor (maskp n d inv k 2063) (Nat.lor (maskp n d inv k 2069) (maskp n d inv k 2081))) (Nat.lor (maskp n d inv k 2083) (Nat.lor (maskp n d inv k 2087) (maskp n d inv k 2089))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2099) (Nat.lor (maskp n d inv k 2111) (maskp n d inv k 2113))) (Nat.lor (maskp n d inv k 2129) (Nat.lor (maskp n d inv k 2131) (maskp n d inv k 2137)))) (Nat.lor (Nat.lor (maskp n d inv k 2141) (Nat.lor (maskp n d inv k 2143) (maskp n d inv k 2153))) (Nat.lor (Nat.lor (maskp n d inv k 2161) (maskp n d inv k 2179)) (Nat.lor (maskp n d inv k 2203) (maskp n d inv k 2207)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2213) (Nat.lor (maskp n d inv k 2221) (maskp n d inv k 2237))) (Nat.lor (maskp n d inv k 2239) (Nat.lor (maskp n d inv k 2243) (maskp n d inv k 2251)))) (Nat.lor (Nat.lor (maskp n d inv k 2267) (Nat.lor (maskp n d inv k 2269) (maskp n d inv k 2273))) (Nat.lor (maskp n d inv k 2281) (Nat.lor (maskp n d inv k 2287) (maskp n d inv k 2293))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2297) (Nat.lor (maskp n d inv k 2309) (maskp n d inv k 2311))) (Nat.lor (maskp n d inv k 2333) (Nat.lor (maskp n d inv k 2339) (maskp n d inv k 2341)))) (Nat.lor (Nat.lor (maskp n d inv k 2347) (Nat.lor (maskp n d inv k 2351) (maskp n d inv k 2357))) (Nat.lor (Nat.lor (maskp n d inv k 2371) (maskp n d inv k 2377)) (Nat.lor (maskp n d inv k 2381) (maskp n d inv k 2383))))))
+
+def comb350 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2389) (Nat.lor (maskp n d inv k 2393) (maskp n d inv k 2399))) (Nat.lor (maskp n d inv k 2411) (Nat.lor (maskp n d inv k 2417) (maskp n d inv k 2423)))) (Nat.lor (Nat.lor (maskp n d inv k 2437) (Nat.lor (maskp n d inv k 2441) (maskp n d inv k 2447))) (Nat.lor (maskp n d inv k 2459) (Nat.lor (maskp n d inv k 2467) (maskp n d inv k 2473))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2477) (Nat.lor (maskp n d inv k 2503) (maskp n d inv k 2521))) (Nat.lor (maskp n d inv k 2531) (Nat.lor (maskp n d inv k 2539) (maskp n d inv k 2543)))) (Nat.lor (Nat.lor (maskp n d inv k 2549) (Nat.lor (maskp n d inv k 2551) (maskp n d inv k 2557))) (Nat.lor (Nat.lor (maskp n d inv k 2579) (maskp n d inv k 2591)) (Nat.lor (maskp n d inv k 2593) (maskp n d inv k 2609)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2617) (Nat.lor (maskp n d inv k 2621) (maskp n d inv k 2633))) (Nat.lor (maskp n d inv k 2647) (Nat.lor (maskp n d inv k 2657) (maskp n d inv k 2659)))) (Nat.lor (Nat.lor (maskp n d inv k 2663) (Nat.lor (maskp n d inv k 2671) (maskp n d inv k 2677))) (Nat.lor (maskp n d inv k 2683) (Nat.lor (maskp n d inv k 2687) (maskp n d inv k 2689))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2693) (Nat.lor (maskp n d inv k 2699) (maskp n d inv k 2707))) (Nat.lor (maskp n d inv k 2711) (Nat.lor (maskp n d inv k 2713) (maskp n d inv k 2719)))) (Nat.lor (Nat.lor (maskp n d inv k 2729) (Nat.lor (maskp n d inv k 2731) (maskp n d inv k 2741))) (Nat.lor (Nat.lor (maskp n d inv k 2749) (maskp n d inv k 2753)) (Nat.lor (maskp n d inv k 2767) (maskp n d inv k 2777))))))
+
+def comb400 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2789) (Nat.lor (maskp n d inv k 2791) (maskp n d inv k 2797))) (Nat.lor (maskp n d inv k 2801) (Nat.lor (maskp n d inv k 2803) (maskp n d inv k 2819)))) (Nat.lor (Nat.lor (maskp n d inv k 2833) (Nat.lor (maskp n d inv k 2837) (maskp n d inv k 2843))) (Nat.lor (maskp n d inv k 2851) (Nat.lor (maskp n d inv k 2857) (maskp n d inv k 2861))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2879) (Nat.lor (maskp n d inv k 2887) (maskp n d inv k 2897))) (Nat.lor (maskp n d inv k 2903) (Nat.lor (maskp n d inv k 2909) (maskp n d inv k 2917)))) (Nat.lor (Nat.lor (maskp n d inv k 2927) (Nat.lor (maskp n d inv k 2939) (maskp n d inv k 2953))) (Nat.lor (Nat.lor (maskp n d inv k 2957) (maskp n d inv k 2963)) (Nat.lor (maskp n d inv k 2969) (maskp n d inv k 2971)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 2999) (Nat.lor (maskp n d inv k 3001) (maskp n d inv k 3011))) (Nat.lor (maskp n d inv k 3019) (Nat.lor (maskp n d inv k 3023) (maskp n d inv k 3037)))) (Nat.lor (Nat.lor (maskp n d inv k 3041) (Nat.lor (maskp n d inv k 3049) (maskp n d inv k 3061))) (Nat.lor (maskp n d inv k 3067) (Nat.lor (maskp n d inv k 3079) (maskp n d inv k 3083))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3089) (Nat.lor (maskp n d inv k 3109) (maskp n d inv k 3119))) (Nat.lor (maskp n d inv k 3121) (Nat.lor (maskp n d inv k 3137) (maskp n d inv k 3163)))) (Nat.lor (Nat.lor (maskp n d inv k 3167) (Nat.lor (maskp n d inv k 3169) (maskp n d inv k 3181))) (Nat.lor (Nat.lor (maskp n d inv k 3187) (maskp n d inv k 3191)) (Nat.lor (maskp n d inv k 3203) (maskp n d inv k 3209))))))
+
+def comb450 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3217) (Nat.lor (maskp n d inv k 3221) (maskp n d inv k 3229))) (Nat.lor (maskp n d inv k 3251) (Nat.lor (maskp n d inv k 3253) (maskp n d inv k 3257)))) (Nat.lor (Nat.lor (maskp n d inv k 3259) (Nat.lor (maskp n d inv k 3271) (maskp n d inv k 3299))) (Nat.lor (maskp n d inv k 3301) (Nat.lor (maskp n d inv k 3307) (maskp n d inv k 3313))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3319) (Nat.lor (maskp n d inv k 3323) (maskp n d inv k 3329))) (Nat.lor (maskp n d inv k 3331) (Nat.lor (maskp n d inv k 3343) (maskp n d inv k 3347)))) (Nat.lor (Nat.lor (maskp n d inv k 3359) (Nat.lor (maskp n d inv k 3361) (maskp n d inv k 3371))) (Nat.lor (Nat.lor (maskp n d inv k 3373) (maskp n d inv k 3389)) (Nat.lor (maskp n d inv k 3391) (maskp n d inv k 3407)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3413) (Nat.lor (maskp n d inv k 3433) (maskp n d inv k 3449))) (Nat.lor (maskp n d inv k 3457) (Nat.lor (maskp n d inv k 3461) (maskp n d inv k 3463)))) (Nat.lor (Nat.lor (maskp n d inv k 3467) (Nat.lor (maskp n d inv k 3469) (maskp n d inv k 3491))) (Nat.lor (maskp n d inv k 3499) (Nat.lor (maskp n d inv k 3511) (maskp n d inv k 3517))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3527) (Nat.lor (maskp n d inv k 3529) (maskp n d inv k 3533))) (Nat.lor (maskp n d inv k 3539) (Nat.lor (maskp n d inv k 3541) (maskp n d inv k 3547)))) (Nat.lor (Nat.lor (maskp n d inv k 3557) (Nat.lor (maskp n d inv k 3559) (maskp n d inv k 3571))) (Nat.lor (Nat.lor (maskp n d inv k 3581) (maskp n d inv k 3583)) (Nat.lor (maskp n d inv k 3593) (maskp n d inv k 3607))))))
+
+def comb500 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3613) (Nat.lor (maskp n d inv k 3617) (maskp n d inv k 3623))) (Nat.lor (maskp n d inv k 3631) (Nat.lor (maskp n d inv k 3637) (maskp n d inv k 3643)))) (Nat.lor (Nat.lor (maskp n d inv k 3659) (Nat.lor (maskp n d inv k 3671) (maskp n d inv k 3673))) (Nat.lor (maskp n d inv k 3677) (Nat.lor (maskp n d inv k 3691) (maskp n d inv k 3697))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3701) (Nat.lor (maskp n d inv k 3709) (maskp n d inv k 3719))) (Nat.lor (maskp n d inv k 3727) (Nat.lor (maskp n d inv k 3733) (maskp n d inv k 3739)))) (Nat.lor (Nat.lor (maskp n d inv k 3761) (Nat.lor (maskp n d inv k 3767) (maskp n d inv k 3769))) (Nat.lor (Nat.lor (maskp n d inv k 3779) (maskp n d inv k 3793)) (Nat.lor (maskp n d inv k 3797) (maskp n d inv k 3803)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3821) (Nat.lor (maskp n d inv k 3823) (maskp n d inv k 3833))) (Nat.lor (maskp n d inv k 3847) (Nat.lor (maskp n d inv k 3851) (maskp n d inv k 3853)))) (Nat.lor (Nat.lor (maskp n d inv k 3863) (Nat.lor (maskp n d inv k 3877) (maskp n d inv k 3881))) (Nat.lor (maskp n d inv k 3889) (Nat.lor (maskp n d inv k 3907) (maskp n d inv k 3911))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 3917) (Nat.lor (maskp n d inv k 3919) (maskp n d inv k 3923))) (Nat.lor (maskp n d inv k 3929) (Nat.lor (maskp n d inv k 3931) (maskp n d inv k 3943)))) (Nat.lor (Nat.lor (maskp n d inv k 3947) (Nat.lor (maskp n d inv k 3967) (maskp n d inv k 3989))) (Nat.lor (Nat.lor (maskp n d inv k 4001) (maskp n d inv k 4003)) (Nat.lor (maskp n d inv k 4007) (maskp n d inv k 4013))))))
+
+def comb550 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4019) (Nat.lor (maskp n d inv k 4021) (maskp n d inv k 4027))) (Nat.lor (maskp n d inv k 4049) (Nat.lor (maskp n d inv k 4051) (maskp n d inv k 4057)))) (Nat.lor (Nat.lor (maskp n d inv k 4073) (Nat.lor (maskp n d inv k 4079) (maskp n d inv k 4091))) (Nat.lor (maskp n d inv k 4093) (Nat.lor (maskp n d inv k 4099) (maskp n d inv k 4111))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4127) (Nat.lor (maskp n d inv k 4129) (maskp n d inv k 4133))) (Nat.lor (maskp n d inv k 4139) (Nat.lor (maskp n d inv k 4153) (maskp n d inv k 4157)))) (Nat.lor (Nat.lor (maskp n d inv k 4159) (Nat.lor (maskp n d inv k 4177) (maskp n d inv k 4201))) (Nat.lor (Nat.lor (maskp n d inv k 4211) (maskp n d inv k 4217)) (Nat.lor (maskp n d inv k 4219) (maskp n d inv k 4229)))))) (Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4231) (Nat.lor (maskp n d inv k 4241) (maskp n d inv k 4243))) (Nat.lor (maskp n d inv k 4253) (Nat.lor (maskp n d inv k 4259) (maskp n d inv k 4261)))) (Nat.lor (Nat.lor (maskp n d inv k 4271) (Nat.lor (maskp n d inv k 4273) (maskp n d inv k 4283))) (Nat.lor (maskp n d inv k 4289) (Nat.lor (maskp n d inv k 4297) (maskp n d inv k 4327))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4337) (Nat.lor (maskp n d inv k 4339) (maskp n d inv k 4349))) (Nat.lor (maskp n d inv k 4357) (Nat.lor (maskp n d inv k 4363) (maskp n d inv k 4373)))) (Nat.lor (Nat.lor (maskp n d inv k 4391) (Nat.lor (maskp n d inv k 4397) (maskp n d inv k 4409))) (Nat.lor (Nat.lor (maskp n d inv k 4421) (maskp n d inv k 4423)) (Nat.lor (maskp n d inv k 4441) (maskp n d inv k 4447))))))
+
+def comb600 (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4451) (Nat.lor (maskp n d inv k 4457) (maskp n d inv k 4463))) (Nat.lor (Nat.lor (maskp n d inv k 4481) (maskp n d inv k 4483)) (Nat.lor (maskp n d inv k 4493) (maskp n d inv k 4507)))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4513) (maskp n d inv k 4517)) (Nat.lor (maskp n d inv k 4519) (maskp n d inv k 4523))) (Nat.lor (Nat.lor (maskp n d inv k 4547) (maskp n d inv k 4549)) (Nat.lor (maskp n d inv k 4561) (maskp n d inv k 4567))))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4583) (Nat.lor (maskp n d inv k 4591) (maskp n d inv k 4597))) (Nat.lor (Nat.lor (maskp n d inv k 4603) (maskp n d inv k 4621)) (Nat.lor (maskp n d inv k 4637) (maskp n d inv k 4639)))) (Nat.lor (Nat.lor (Nat.lor (maskp n d inv k 4643) (maskp n d inv k 4649)) (Nat.lor (maskp n d inv k 4651) (maskp n d inv k 4657))) (Nat.lor (Nat.lor (maskp n d inv k 4663) (maskp n d inv k 4673)) (Nat.lor (maskp n d inv k 4679) (maskp n d inv k 4691)))))
+
+def sieve (n d inv k : ℕ) : ℕ :=
+  Nat.lor (Nat.lor (Nat.lor (comb0 n d inv k) (Nat.lor (comb50 n d inv k) (comb100 n d inv k))) (Nat.lor (comb150 n d inv k) (Nat.lor (comb200 n d inv k) (comb250 n d inv k)))) (Nat.lor (Nat.lor (comb300 n d inv k) (Nat.lor (comb350 n d inv k) (comb400 n d inv k))) (Nat.lor (Nat.lor (comb450 n d inv k) (comb500 n d inv k)) (Nat.lor (comb550 n d inv k) (comb600 n d inv k))))
+
+def expandStage (N d x : ℕ) : ℕ :=
+  Nat.land (Nat.lor x (Nat.shiftLeft x (Nat.mul 7 d)))
+    (Nat.mul
+      (Nat.div (Nat.sub (Nat.shiftLeft 1 (Nat.mul 8 N)) 1)
+        (Nat.sub (Nat.shiftLeft 1 (Nat.mul 8 d)) 1))
+      (Nat.sub (Nat.shiftLeft 1 d) 1))
+
+def expand (n x : ℕ) : ℕ :=
+  Nat.rec (motive:=fun _ => ℕ → ℕ) (fun u => u)
+    (fun d f u => f (expandStage n (Nat.shiftLeft 1 d) u)) (Nat.log2 n) x
+
+def c0_0 (n d inv : ℕ) := Nat.land (Nat.sub (Nat.shiftLeft 1 n) 1) (sieve n d inv 1)
+
+def c0_1 (n d inv : ℕ) := Nat.land (c0_0 n d inv) (sieve n d inv 11)
+
+def c1_1 (n d inv : ℕ) := Nat.lor (c0_0 n d inv) (Nat.land (Nat.sub (Nat.shiftLeft 1 n) 1) (sieve n d inv 11))
+
+def c0_2 (n d inv : ℕ) := Nat.land (c0_1 n d inv) (sieve n d inv 13)
+
+def c1_2 (n d inv : ℕ) := Nat.lor (c0_1 n d inv) (Nat.land (c1_1 n d inv) (sieve n d inv 13))
+
+def c2_2 (n d inv : ℕ) := Nat.lor (c1_1 n d inv) (Nat.land (Nat.sub (Nat.shiftLeft 1 n) 1) (sieve n d inv 13))
+
+def c0_3 (n d inv : ℕ) := Nat.land (c0_2 n d inv) (sieve n d inv 17)
+
+def c1_3 (n d inv : ℕ) := Nat.lor (c0_2 n d inv) (Nat.land (c1_2 n d inv) (sieve n d inv 17))
+
+def c2_3 (n d inv : ℕ) := Nat.lor (c1_2 n d inv) (Nat.land (c2_2 n d inv) (sieve n d inv 17))
+
+def c3_3 (n d inv : ℕ) := Nat.lor (c2_2 n d inv) (Nat.land (Nat.sub (Nat.shiftLeft 1 n) 1) (sieve n d inv 17))
+
+def c0_4 (n d inv : ℕ) := Nat.land (c0_3 n d inv) (sieve n d inv 19)
+
+def c1_4 (n d inv : ℕ) := Nat.lor (c0_3 n d inv) (Nat.land (c1_3 n d inv) (sieve n d inv 19))
+
+def c2_4 (n d inv : ℕ) := Nat.lor (c1_3 n d inv) (Nat.land (c2_3 n d inv) (sieve n d inv 19))
+
+def c3_4 (n d inv : ℕ) := Nat.lor (c2_3 n d inv) (Nat.land (c3_3 n d inv) (sieve n d inv 19))
+
+def c0_5 (n d inv : ℕ) := Nat.land (c0_4 n d inv) (sieve n d inv 23)
+
+def c1_5 (n d inv : ℕ) := Nat.lor (c0_4 n d inv) (Nat.land (c1_4 n d inv) (sieve n d inv 23))
+
+def c2_5 (n d inv : ℕ) := Nat.lor (c1_4 n d inv) (Nat.land (c2_4 n d inv) (sieve n d inv 23))
+
+def c3_5 (n d inv : ℕ) := Nat.lor (c2_4 n d inv) (Nat.land (c3_4 n d inv) (sieve n d inv 23))
+
+def c0_6 (n d inv : ℕ) := Nat.land (c0_5 n d inv) (sieve n d inv 29)
+
+def c1_6 (n d inv : ℕ) := Nat.lor (c0_5 n d inv) (Nat.land (c1_5 n d inv) (sieve n d inv 29))
+
+def c2_6 (n d inv : ℕ) := Nat.lor (c1_5 n d inv) (Nat.land (c2_5 n d inv) (sieve n d inv 29))
+
+def c3_6 (n d inv : ℕ) := Nat.lor (c2_5 n d inv) (Nat.land (c3_5 n d inv) (sieve n d inv 29))
+
+def c0_7 (n d inv : ℕ) := Nat.land (c0_6 n d inv) (sieve n d inv 31)
+
+def c1_7 (n d inv : ℕ) := Nat.lor (c0_6 n d inv) (Nat.land (c1_6 n d inv) (sieve n d inv 31))
+
+def c2_7 (n d inv : ℕ) := Nat.lor (c1_6 n d inv) (Nat.land (c2_6 n d inv) (sieve n d inv 31))
+
+def c3_7 (n d inv : ℕ) := Nat.lor (c2_6 n d inv) (Nat.land (c3_6 n d inv) (sieve n d inv 31))
+
+def c0_8 (n d inv : ℕ) := Nat.land (c0_7 n d inv) (sieve n d inv 37)
+
+def c1_8 (n d inv : ℕ) := Nat.lor (c0_7 n d inv) (Nat.land (c1_7 n d inv) (sieve n d inv 37))
+
+def c2_8 (n d inv : ℕ) := Nat.lor (c1_7 n d inv) (Nat.land (c2_7 n d inv) (sieve n d inv 37))
+
+def c3_8 (n d inv : ℕ) := Nat.lor (c2_7 n d inv) (Nat.land (c3_7 n d inv) (sieve n d inv 37))
+
+def c0_9 (n d inv : ℕ) := Nat.land (c0_8 n d inv) (sieve n d inv 41)
+
+def c1_9 (n d inv : ℕ) := Nat.lor (c0_8 n d inv) (Nat.land (c1_8 n d inv) (sieve n d inv 41))
+
+def c2_9 (n d inv : ℕ) := Nat.lor (c1_8 n d inv) (Nat.land (c2_8 n d inv) (sieve n d inv 41))
+
+def c3_9 (n d inv : ℕ) := Nat.lor (c2_8 n d inv) (Nat.land (c3_8 n d inv) (sieve n d inv 41))
+
+def c0_10 (n d inv : ℕ) := Nat.land (c0_9 n d inv) (sieve n d inv 43)
+
+def c1_10 (n d inv : ℕ) := Nat.lor (c0_9 n d inv) (Nat.land (c1_9 n d inv) (sieve n d inv 43))
+
+def c2_10 (n d inv : ℕ) := Nat.lor (c1_9 n d inv) (Nat.land (c2_9 n d inv) (sieve n d inv 43))
+
+def c3_10 (n d inv : ℕ) := Nat.lor (c2_9 n d inv) (Nat.land (c3_9 n d inv) (sieve n d inv 43))
+
+def c0_11 (n d inv : ℕ) := Nat.land (c0_10 n d inv) (sieve n d inv 47)
+
+def c1_11 (n d inv : ℕ) := Nat.lor (c0_10 n d inv) (Nat.land (c1_10 n d inv) (sieve n d inv 47))
+
+def c2_11 (n d inv : ℕ) := Nat.lor (c1_10 n d inv) (Nat.land (c2_10 n d inv) (sieve n d inv 47))
+
+def c3_11 (n d inv : ℕ) := Nat.lor (c2_10 n d inv) (Nat.land (c3_10 n d inv) (sieve n d inv 47))
+
+def c0_12 (n d inv : ℕ) := Nat.land (c0_11 n d inv) (sieve n d inv 53)
+
+def c1_12 (n d inv : ℕ) := Nat.lor (c0_11 n d inv) (Nat.land (c1_11 n d inv) (sieve n d inv 53))
+
+def c2_12 (n d inv : ℕ) := Nat.lor (c1_11 n d inv) (Nat.land (c2_11 n d inv) (sieve n d inv 53))
+
+def c3_12 (n d inv : ℕ) := Nat.lor (c2_11 n d inv) (Nat.land (c3_11 n d inv) (sieve n d inv 53))
+
+def c0_13 (n d inv : ℕ) := Nat.land (c0_12 n d inv) (sieve n d inv 59)
+
+def c1_13 (n d inv : ℕ) := Nat.lor (c0_12 n d inv) (Nat.land (c1_12 n d inv) (sieve n d inv 59))
+
+def c2_13 (n d inv : ℕ) := Nat.lor (c1_12 n d inv) (Nat.land (c2_12 n d inv) (sieve n d inv 59))
+
+def c3_13 (n d inv : ℕ) := Nat.lor (c2_12 n d inv) (Nat.land (c3_12 n d inv) (sieve n d inv 59))
+
+def c0_14 (n d inv : ℕ) := Nat.land (c0_13 n d inv) (sieve n d inv 61)
+
+def c1_14 (n d inv : ℕ) := Nat.lor (c0_13 n d inv) (Nat.land (c1_13 n d inv) (sieve n d inv 61))
+
+def c2_14 (n d inv : ℕ) := Nat.lor (c1_13 n d inv) (Nat.land (c2_13 n d inv) (sieve n d inv 61))
+
+def c3_14 (n d inv : ℕ) := Nat.lor (c2_13 n d inv) (Nat.land (c3_13 n d inv) (sieve n d inv 61))
+
+def c0_15 (n d inv : ℕ) := Nat.land (c0_14 n d inv) (sieve n d inv 67)
+
+def c1_15 (n d inv : ℕ) := Nat.lor (c0_14 n d inv) (Nat.land (c1_14 n d inv) (sieve n d inv 67))
+
+def c2_15 (n d inv : ℕ) := Nat.lor (c1_14 n d inv) (Nat.land (c2_14 n d inv) (sieve n d inv 67))
+
+def c3_15 (n d inv : ℕ) := Nat.lor (c2_14 n d inv) (Nat.land (c3_14 n d inv) (sieve n d inv 67))
+
+def c0_16 (n d inv : ℕ) := Nat.land (c0_15 n d inv) (sieve n d inv 71)
+
+def c1_16 (n d inv : ℕ) := Nat.lor (c0_15 n d inv) (Nat.land (c1_15 n d inv) (sieve n d inv 71))
+
+def c2_16 (n d inv : ℕ) := Nat.lor (c1_15 n d inv) (Nat.land (c2_15 n d inv) (sieve n d inv 71))
+
+def c3_16 (n d inv : ℕ) := Nat.lor (c2_15 n d inv) (Nat.land (c3_15 n d inv) (sieve n d inv 71))
+
+def h0 (n d inv : ℕ) : ℕ :=
+  Nat.add (Nat.mul 2 (expand n (c0_16 n d inv))) (Nat.add (Nat.mul 4 (expand n (c0_15 n d inv))) (Nat.add (Nat.mul 6 (expand n (c0_14 n d inv))) (Nat.add (Nat.mul 2 (expand n (c0_13 n d inv))) (Nat.add (Nat.mul 6 (expand n (c0_12 n d inv))) (Nat.add (Nat.mul 6 (expand n (c0_11 n d inv))) (Nat.add (Nat.mul 4 (expand n (c0_10 n d inv))) (Nat.add (Nat.mul 2 (expand n (c0_9 n d inv))) (Nat.add (Nat.mul 4 (expand n (c0_8 n d inv))) (Nat.add (Nat.mul 6 (expand n (c0_7 n d inv))) (Nat.add (Nat.mul 2 (expand n (c0_6 n d inv))) (Nat.add (Nat.mul 6 (expand n (c0_5 n d inv))) (Nat.add (Nat.mul 4 (expand n (c0_4 n d inv))) (Nat.add (Nat.mul 2 (expand n (c0_3 n d inv))) (Nat.add (Nat.mul 4 (expand n (c0_2 n d inv))) (Nat.add (Nat.mul 2 (expand n (c0_1 n d inv))) (Nat.add (Nat.mul 10 (expand n (c0_0 n d inv))) (Nat.mul 1 (units n))))))))))))))))))
+
+def h1 (n d inv : ℕ) : ℕ :=
+  Nat.add (Nat.mul 2 (expand n (c1_16 n d inv))) (Nat.add (Nat.mul 4 (expand n (c1_15 n d inv))) (Nat.add (Nat.mul 6 (expand n (c1_14 n d inv))) (Nat.add (Nat.mul 2 (expand n (c1_13 n d inv))) (Nat.add (Nat.mul 6 (expand n (c1_12 n d inv))) (Nat.add (Nat.mul 6 (expand n (c1_11 n d inv))) (Nat.add (Nat.mul 4 (expand n (c1_10 n d inv))) (Nat.add (Nat.mul 2 (expand n (c1_9 n d inv))) (Nat.add (Nat.mul 4 (expand n (c1_8 n d inv))) (Nat.add (Nat.mul 6 (expand n (c1_7 n d inv))) (Nat.add (Nat.mul 2 (expand n (c1_6 n d inv))) (Nat.add (Nat.mul 6 (expand n (c1_5 n d inv))) (Nat.add (Nat.mul 4 (expand n (c1_4 n d inv))) (Nat.add (Nat.mul 2 (expand n (c1_3 n d inv))) (Nat.add (Nat.mul 4 (expand n (c1_2 n d inv))) (Nat.add (Nat.mul 2 (expand n (c1_1 n d inv))) (Nat.mul 11 (units n)))))))))))))))))
+
+def h2 (n d inv : ℕ) : ℕ :=
+  Nat.add (Nat.mul 2 (expand n (c2_16 n d inv))) (Nat.add (Nat.mul 4 (expand n (c2_15 n d inv))) (Nat.add (Nat.mul 6 (expand n (c2_14 n d inv))) (Nat.add (Nat.mul 2 (expand n (c2_13 n d inv))) (Nat.add (Nat.mul 6 (expand n (c2_12 n d inv))) (Nat.add (Nat.mul 6 (expand n (c2_11 n d inv))) (Nat.add (Nat.mul 4 (expand n (c2_10 n d inv))) (Nat.add (Nat.mul 2 (expand n (c2_9 n d inv))) (Nat.add (Nat.mul 4 (expand n (c2_8 n d inv))) (Nat.add (Nat.mul 6 (expand n (c2_7 n d inv))) (Nat.add (Nat.mul 2 (expand n (c2_6 n d inv))) (Nat.add (Nat.mul 6 (expand n (c2_5 n d inv))) (Nat.add (Nat.mul 4 (expand n (c2_4 n d inv))) (Nat.add (Nat.mul 2 (expand n (c2_3 n d inv))) (Nat.add (Nat.mul 4 (expand n (c2_2 n d inv))) (Nat.mul 13 (units n))))))))))))))))
+
+def h3 (n d inv : ℕ) : ℕ :=
+  Nat.add (Nat.mul 2 (expand n (c3_16 n d inv))) (Nat.add (Nat.mul 4 (expand n (c3_15 n d inv))) (Nat.add (Nat.mul 6 (expand n (c3_14 n d inv))) (Nat.add (Nat.mul 2 (expand n (c3_13 n d inv))) (Nat.add (Nat.mul 6 (expand n (c3_12 n d inv))) (Nat.add (Nat.mul 6 (expand n (c3_11 n d inv))) (Nat.add (Nat.mul 4 (expand n (c3_10 n d inv))) (Nat.add (Nat.mul 2 (expand n (c3_9 n d inv))) (Nat.add (Nat.mul 4 (expand n (c3_8 n d inv))) (Nat.add (Nat.mul 6 (expand n (c3_7 n d inv))) (Nat.add (Nat.mul 2 (expand n (c3_6 n d inv))) (Nat.add (Nat.mul 6 (expand n (c3_5 n d inv))) (Nat.add (Nat.mul 4 (expand n (c3_4 n d inv))) (Nat.add (Nat.mul 2 (expand n (c3_3 n d inv))) (Nat.mul 17 (units n)))))))))))))))
+
+def sectionOf (v k : ℕ) : ℕ :=
+  Nat.land (Nat.shiftRight v (Nat.shiftLeft k 9)) (Nat.sub (Nat.shiftLeft 1 512) 1)
+
+def slot (a i : ℕ) : ℕ := Nat.mod (Nat.land (Nat.shiftRight a (Nat.mul i 8)) 255) 90
+
+def draw (M x i a0 a1 a2 a3 rest : ℕ) : ℕ :=
+  bif Nat.beq (Nat.gcd (Nat.add x (slot a0 i)) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x (slot a1 i)) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x (slot a2 i)) M) 1 then 1 else
+  bif Nat.beq (Nat.gcd (Nat.add x (slot a3 i)) M) 1 then 1 else
+  rest
+
+def run (M s d k a0 a1 a2 a3 : ℕ) (rest : ℕ → ℕ) : ℕ :=
+  tree (fun i => let x := tick s d (Nat.add (Nat.shiftLeft k 6) i)
+                 draw M x i a0 a1 a2 a3 (rest x)) 6 0
+
+def piece (n M s d : ℕ) (rest : ℕ → ℕ) (k : ℕ) : ℕ :=
+  run M s d k
+    (sectionOf (h0 (Nat.shiftLeft 1 n) d (strideInv s)) k)
+    (sectionOf (h1 (Nat.shiftLeft 1 n) d (strideInv s)) k)
+    (sectionOf (h2 (Nat.shiftLeft 1 n) d (strideInv s)) k)
+    (sectionOf (h3 (Nat.shiftLeft 1 n) d (strideInv s)) k) rest
+
+def route (n M s d : ℕ) (rest : ℕ → ℕ) : Bool :=
+  Nat.beq (tree (piece n M s d rest) (Nat.sub n 6) 0) 1
+
+def block (n M s d : ℕ) : Bool :=
+  route n M s d (fun x => PairWin.test M x s)
+
+def low (n M s d D R : ℕ) : Bool :=
+  route n M s d (fun x => Rush.sprint M x D R)
+
+lemma slot_le (a i : ℕ) : slot a i ≤ 89 := by
+  have h := Nat.mod_lt (Nat.land (Nat.shiftRight a (Nat.mul i 8)) 255) (show 0 < 90 by decide)
+  exact Nat.le_of_lt_succ h
+
+lemma draw_spec {M x i a0 a1 a2 a3 rest : ℕ} (ok : draw M x i a0 a1 a2 a3 rest = 1) :
+    (∃ y, x ≤ y ∧ y ≤ x+89 ∧ Nat.gcd y M = 1) ∨ rest = 1 := by
+  unfold draw at ok
+  rcases Rush.branch ok with h|ok
+  · exact Or.inl ⟨x+slot a0 i, Nat.le_add_right _ _, Nat.add_le_add_left (slot_le a0 i) x,
+      Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact Or.inl ⟨x+slot a1 i, Nat.le_add_right _ _, Nat.add_le_add_left (slot_le a1 i) x,
+      Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact Or.inl ⟨x+slot a2 i, Nat.le_add_right _ _, Nat.add_le_add_left (slot_le a2 i) x,
+      Nat.eq_of_beq_eq_true h⟩
+  rcases Rush.branch ok with h|ok
+  · exact Or.inl ⟨x+slot a3 i, Nat.le_add_right _ _, Nat.add_le_add_left (slot_le a3 i) x,
+      Nat.eq_of_beq_eq_true h⟩
+  exact Or.inr ok
+
+lemma run_spec {M s d k i a0 a1 a2 a3 : ℕ} {rest : ℕ → ℕ} (ok : run M s d k a0 a1 a2 a3 rest = 1)
+    (hi : i < 64) :
+    let x := tick s d (64*k+i)
+    (∃ y, x ≤ y ∧ y ≤ x+89 ∧ Nat.gcd y M = 1) ∨ rest x = 1 := by
+  let g := fun j => let x := tick s d (Nat.add (Nat.shiftLeft k 6) j)
+                    draw M x j a0 a1 a2 a3 (rest x)
+  have ec : tree g 6 0 = 1 := ok
+  have h : g i ∣ 1 := ec ▸
+    (tree_dvd (f:=g) (n:=6) (Nat.zero_le i) (by simpa using hi))
+  have v := draw_spec (M:=M) (x:=tick s d (Nat.add (Nat.shiftLeft k 6) i))
+      (i:=i) (a0:=a0) (a1:=a1) (a2:=a2) (a3:=a3)
+      (rest:=rest (tick s d (Nat.add (Nat.shiftLeft k 6) i))) (Nat.eq_one_of_dvd_one h)
+  rw [show Nat.add (Nat.shiftLeft k 6) i = 64*k+i by
+    change (k <<< 6) + i = 64*k+i
+    rw [Nat.shiftLeft_eq, Nat.mul_comm k]] at v
+  exact v
+
+lemma route_spec {n M s d i : ℕ} {rest : ℕ → ℕ}
+    (ok : route n M s d rest = true) (hi : i < 2^n) :
+    let x := tick s d i
+    (∃ y, x ≤ y ∧ y ≤ x+89 ∧ Nat.gcd y M = 1) ∨ rest x = 1 := by
+  have ec : tree (piece n M s d rest) (n-6) 0 = 1 := Nat.eq_of_beq_eq_true ok
+  have big : 2^n ≤ 64 * 2^(n-6) := by
+    have u : 2^n ≤ (2:ℕ)^(6+(n-6)) := Nat.pow_le_pow_right (by decide) (by omega)
+    rw [pow_add] at u
+    exact u
+  have kk : i / 64 < 0 + 2^(n-6) := by omega
+  have h : piece n M s d rest (i/64) ∣ 1 := ec ▸
+    (tree_dvd (f:=piece n M s d rest) (n:=n-6) (Nat.zero_le _) kk)
+  unfold piece at h
+  have v := run_spec (i:=i%64) (Nat.eq_one_of_dvd_one h) (Nat.mod_lt _ (by decide))
+  dsimp only at v
+  rw [Nat.div_add_mod] at v
+  exact v
+
+theorem cover {B M n s d L : ℕ} (good : Rush.Supported M B)
+    (sp : 0 < s) (sl : max (s+89) 420 ≤ L) (_sz : L < 100000000)
+    (lo : 421 < s*d) (hi : s*(d+2^n)+420 ≤ B^2)
+    (cert : block n M s d = true) :
+    Windows (s*d+89) (s*(d+2^n)+89) L := by
+  intro w l h
+  let r := w-89
+  have e : w = r + 89 := by unfold r; omega
+  have p : d ≤ r/s := (Nat.le_div_iff_mul_le sp).mpr (by rw [Nat.mul_comm];omega)
+  have q : r/s < d+2^n := (Nat.div_lt_iff_lt_mul sp).mpr (by rw [Nat.mul_comm];omega)
+  unfold block at cert
+  have u := route_spec (i:=r/s-d) cert (by omega)
+  dsimp only at u
+  have at_tick : tick s d (r/s-d) = s*(r/s) := congrArg (s*·) (by omega : d+(r/s-d) = r/s)
+  rw [at_tick] at u
+  let x := s*(r/s)
+  have hx : x ≤ r := Nat.mul_div_le _ _
+  have xl : r < x+s := by
+    have a := (Nat.div_lt_iff_lt_mul sp).mp (Nat.lt_succ_self (r/s))
+    rw [Nat.succ_mul, Nat.mul_comm (r/s)] at a
+    exact a
+  have large : 421 < x := lo.trans_le (Nat.mul_le_mul_left _ p)
+  have below : x ≤ s*(d+2^n) := Nat.mul_le_mul_left _ q.le
+  rcases u with ⟨y,ya,yb,cop⟩ | v
+  · exact ⟨y,by omega,by omega,Rush.sound good (by omega) (by omega) cop⟩
+  obtain ⟨y,ya,yb,one,small,cop⟩ := PairWin.point (w:=w) large (by omega) (by omega) sl v
+  exact ⟨y,by omega,ya,Rush.sound good one (by omega) cop⟩
+
+theorem low_cover {B M n s d L D R : ℕ} (good : Rush.Supported M B) (right : 89 ≤ R)
+    (sp : 0 < s) (sl : s+D+R ≤ L) (sz : L < 100000000)
+    (lo : D+1 < s*d) (hi : s*(d+2^n)+R ≤ B^2)
+    (cert : low n M s d D R = true) :
+    Windows (s*d+R) (s*(d+2^n)+R) L := by
+  intro w l h
+  let r := w-R
+  have e : w = r + R := by unfold r; omega
+  have p : d ≤ r/s := (Nat.le_div_iff_mul_le sp).mpr (by rw [Nat.mul_comm];omega)
+  have q : r/s < d+2^n := (Nat.div_lt_iff_lt_mul sp).mpr (by rw [Nat.mul_comm];omega)
+  unfold low at cert
+  have u := route_spec (i:=r/s-d) cert (by omega)
+  dsimp only at u
+  have at_tick : tick s d (r/s-d) = s*(r/s) := congrArg (s*·) (by omega : d+(r/s-d) = r/s)
+  rw [at_tick] at u
+  let x := s*(r/s)
+  have hx : x ≤ r := Nat.mul_div_le _ _
+  have xl : r < x+s := by
+    have a := (Nat.div_lt_iff_lt_mul sp).mp (Nat.lt_succ_self (r/s))
+    rw [Nat.succ_mul, Nat.mul_comm (r/s)] at a
+    exact a
+  have large : D+1 < x := lo.trans_le (Nat.mul_le_mul_left _ p)
+  have below : x ≤ s*(d+2^n) := Nat.mul_le_mul_left _ q.le
+  rcases u with ⟨y,ya,yb,cop⟩ | v
+  · exact ⟨y,by omega,by omega,Rush.sound good (by omega) (by omega) cop⟩
+  obtain ⟨y,ya,yb,cop⟩ := Rush.locate right (by omega : D+R < 100000000) v
+  exact ⟨y,by omega,by omega,Rush.sound good (by omega) (by omega) cop⟩
+
+end KaneFinite.Quick
+end
+
 /- Source module Tick4096 -/
 section
 namespace KaneFinite
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_0 : Rush.block 16 Rush.m32747 1680 114000 110 210 = true := by decide +kernel
+lemma tick_4096_0 : Quick.low 16 Rush.m32747 1680 114000 110 210 = true := by decide +kernel
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_1 : Rush.block 16 Rush.m32747 1680 179536 110 210 = true := by decide +kernel
+lemma tick_4096_1 : Quick.low 16 Rush.m32747 1680 179536 110 210 = true := by decide +kernel
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_2 : Rush.block 16 Rush.m32747 1680 245072 110 210 = true := by decide +kernel
+lemma tick_4096_2 : Quick.low 16 Rush.m32747 1680 245072 110 210 = true := by decide +kernel
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_3 : Rush.block 16 Rush.m32747 1680 310608 110 210 = true := by decide +kernel
+lemma tick_4096_3 : Quick.low 16 Rush.m32747 1680 310608 110 210 = true := by decide +kernel
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_4 : Rush.block 16 Rush.m32747 1680 376144 110 210 = true := by decide +kernel
+lemma tick_4096_4 : Quick.low 16 Rush.m32747 1680 376144 110 210 = true := by decide +kernel
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_5 : Rush.block 16 Rush.m32747 1680 441680 110 210 = true := by decide +kernel
+lemma tick_4096_5 : Quick.low 16 Rush.m32747 1680 441680 110 210 = true := by decide +kernel
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_6 : Rush.block 16 Rush.m32747 1680 507216 110 210 = true := by decide +kernel
+lemma tick_4096_6 : Quick.low 16 Rush.m32747 1680 507216 110 210 = true := by decide +kernel
 
 set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma tick_4096_7 : Rush.block 16 Rush.m32747 1680 572752 110 210 = true := by decide +kernel
+lemma tick_4096_7 : Quick.low 16 Rush.m32747 1680 572752 110 210 = true := by decide +kernel
 
 theorem windows_4096 : Windows 420 1072324050 2000 := by
-  have u0 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_0
-  have u1 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_1
-  have u2 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_2
-  have u3 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_3
-  have u4 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_4
-  have u5 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_5
-  have u6 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_6
-  have u7 := Rush.cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_7
+  have u0 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_0
+  have u1 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_1
+  have u2 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_2
+  have u3 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_3
+  have u4 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_4
+  have u5 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_5
+  have u6 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_6
+  have u7 := Quick.low_cover (L:=2000) Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) tick_4096_7
   have z := windows_2048.relax (by decide : 990 ≤ 2000)
   have z := z.chain u0 (by decide)
   have z := z.chain u1 (by decide)
@@ -17356,308 +17941,594 @@ theorem small_4096 {a c w H h : ℕ} (pa : 0 < a) (span : H = c-a)
 end KaneFinite
 end
 
-/- Source module Thin -/
+/- Source module LiteMidBrace -/
+section
+namespace KaneFinite.Mid
+
+/- A defect of at least 23 forces the upper factorial interval to contain
+   a multiple of 2^22. Bracket half this multiple by two small prime offsets.
+   The two doubled primes cannot both miss the upper interval. -/
+def center (k : ℕ) : ℕ :=
+  Nat.mul 210 (Nat.div (Nat.mul 2097152 k) 210)
+
+def probe (k : ℕ) : Bool :=
+  let q := center k
+  Nat.ble (PairWin.look (Nat.sub q) Rush.m189477) 420 &&
+  Nat.ble (PairWin.look (Nat.add (Nat.add q 210)) Rush.m189477) 420
+
+set_option maxHeartbeats 16000000 in
+set_option maxRecDepth 5000 in
+lemma probes : Nat.beq (tree (fun i => (probe (Nat.succ i)).toNat) 14 0) 1 =
+    true := by decide +kernel
+
+lemma bracket {k : ℕ} (lo : 0 < k) (hi : k < 2^14) :
+    ∃ p q : ℕ, p.Prime ∧ q.Prime ∧
+      2*p ≤ 2^22*k ∧ 2^22*k ≤ 2*q ∧ q ≤ p+1050 := by
+  have ok := all_true (f:=fun i => probe (Nat.succ i)) (i:=k-1) probes (by omega)
+  rw [show (k-1).succ = k by omega] at ok
+  have checks := Bool.and_eq_true_iff.mp ok
+  let y := center k
+  have pos : y ≤ 2097152*k ∧ 2097152*k < y+210 := by
+    change 210*(2097152*k/210) ≤ 2097152*k ∧ 2097152*k < 210*(2097152*k/210)+210
+    omega
+  let a := PairWin.look (Nat.sub y) Rush.m189477
+  let b := PairWin.look (Nat.add (y+210)) Rush.m189477
+  have ha : a ≤ 420 := Nat.le_of_ble_eq_true checks.1
+  have hb : b ≤ 420 := Nat.le_of_ble_eq_true checks.2
+  have ca : Nat.gcd (y-a) Rush.m189477 = 1 := PairWin.look_ok (f:=Nat.sub y) ha
+  have cb : Nat.gcd (y+210+b) Rush.m189477 = 1 := PairWin.look_ok (f:=Nat.add (y+210)) hb
+  exact ⟨y-a,y+210+b, Rush.sound Rush.verified189477 (by omega) (by omega) ca,
+    Rush.sound Rush.verified189477 (by omega) (by omega) cb, by omega, by omega, by omega⟩
+
+lemma contains {c H w h : ℕ} (ph : 0<h) (hw : h≤w) (hs : h≤H)
+    (eq : c.descFactorial H = w.descFactorial h) (gap : h+23 ≤ H) :
+    ∃ x : ℕ, w-h < x ∧ x ≤ w ∧ 2^22 ∣ x := by
+  by_cases wide : 2^22 ≤ h
+  · exact ⟨2^22*(w/2^22),by omega,by omega,dvd_mul_right _ _⟩
+  have e : KaneRange.binary 24 = 22 := by decide
+  simpa only [e] using KaneDyadic.high_deficit (B:=24) ph hw hs (by omega)
+    eq (by decide) (by rw [e]; omega)
+
+end KaneFinite.Mid
+end
+
+/- Source module LiteMidLag -/
+section
+namespace KaneFinite.Mid
+set_option maxRecDepth 8192 in
+theorem tight {c H w h : ℕ} (hc : H ≤ c) (low : 4096 < H) (cap : H ≤ 8500000)
+    (ph : 0 < h) (hs : h ≤ H) (sep : c ≤ w-h)
+    (start : 1072324050 ≤ w) (top : w < 2^36)
+    (eq : c.descFactorial H = w.descFactorial h) : H ≤ h+22 := by
+  have hw : h ≤ w := by omega
+  have lag : H ≤ h+39 := by
+    have k : H < h+40 := KaneRange.deficit hw hs eq top (by decide) (by decide) (by decide)
+    omega
+  have cut : 344930000000 + 9828*(w+1) ≤ 40580*(w/3) := by
+    have div : w ≤ 3*(w/3)+2 := by omega
+    linarith only [div,start]
+  have size : w-(c-H) ≤ w/3 :=
+    gap_from_lag (B:=w+1) (W:=36) hc (by omega) (by omega) hs eq cap low
+      (by omega) (by omega) lag (by decide) cut
+  by_contra! fail
+  obtain ⟨x,l,r,k,rfl⟩ := contains ph hw hs eq (by omega)
+  obtain ⟨p,q,pp,pq,le,ge,near⟩ := bracket (k:=k) (by omega) (by omega)
+  by_cases hit : w-h < 2*p
+  · have bad := no_large_prime (k:=2) hc sep eq pp hit (by omega)
+    omega
+  have bad := no_large_prime (k:=2) hc sep eq pq (by omega) (by omega)
+  omega
+
+end KaneFinite.Mid
+end
+
+/- Source module LiteMidAdvance -/
 section
 namespace KaneFinite
 
-lemma Windows.trim {A B C D L : ℕ} (h : Windows A B L) (l : A ≤ C) (r : D ≤ B) :
-    Windows C D L := fun w a b => h w (l.trans a) (b.trans_le r)
+set_option maxHeartbeats 4800000 in
+set_option maxRecDepth 5000 in
+theorem after_4096_from {a c w H h : ℕ} (pa : 0 < a) (span : H = c-a)
+    (low : 4096 < H) (cap : H ≤ 8500000) (ph : 0 < h) (hs : h ≤ H)
+    (sep : c ≤ w-h) (bound : w < 2*c^(Nat.log 2 H+1))
+    (cube : 4*((a:ℝ)+1)*Real.log ((a:ℝ)+1) ≤ (H:ℝ)^3)
+    (eq : c.descFactorial H = w.descFactorial h)
+    (root : Windows 420 1072324050 2000)
+    (r0 : Windows 260000509 325000509 509)
+    (r1 : Windows 611000509 698286224 509)
+    (r2 : Windows 698286644 733200929 929)
+    (r3 : Windows 1536000509 1675636873 509)
+    (r4 : Windows 1675637293 1728000929 929)
+    (r5 : Windows 1728001139 1755429711 1139) : 16384 < H ∧ 49043411741 ≤ w := by
+  have hc : H ≤ c := by omega
+  have cp : 0 < c := by omega
+  have hw : h ≤ w := by omega
+  have fit := KaneRange.power hc (by omega : c ≤ w) hs eq
+  by_cases high : 2^36 ≤ w
+  · have ans : 16384 < H := by
+        by_contra! short
+        have hw' := KaneRange.ceiling pa span (by omega) cap ph hs sep bound cube eq
+        have lag : H < h+64 :=
+          KaneRange.deficit hw hs eq (hw'.trans (show 3900000000000000000 < 2^62 by decide))
+            (by decide) (by decide) (by decide)
+        have cc : c < 45528448176 :=
+          KaneRange.endpoint (m:=35) short span cube (by decide) (by decide)
+        exact high.not_gt (shrink (E:=4096) fit cp ph hs low.le lag cc
+          (by decide) (by decide) (by decide +kernel))
+    exact ⟨ans,(by decide : 49043411741 ≤ 2^36).trans high⟩
+  have top := Nat.lt_of_not_ge high
+  have lag : H ≤ h+39 := by
+    have k : H < h+40 := KaneRange.deficit hw hs eq top (by decide) (by decide) (by decide)
+    omega
+  have start : 1072324050 ≤ w := by
+    by_contra! b
+    obtain ⟨p,pl,pr,pp⟩ := root w (by omega) b
+    exact KaneRange.prime_free hc hw sep eq p (by omega) pr pp
+  have lag := Mid.tight hc low cap ph hs sep start top eq
+  have z : 4096 < H ∧ 1072324050 ≤ w := ⟨low,start⟩
+  have w0 := r0
+  have w1 := r1
+  have w2 := fast_widen (U:=611000000) (T:=87285715) (V:=122200000)
+    (L:=509) (R:=929) w1 (by decide) r2
+  have w3 := r3
+  have w4 := fast_widen (U:=1536000000) (T:=139636364) (V:=192000000)
+    (L:=509) (R:=929) w3 (by decide) r4
+  have w5 := fast_widen (U:=1536000000) (T:=192000000) (V:=219428572)
+    (L:=929) (R:=1139) w4 (by decide) r5
+  have z : 4400 < H ∧ 1190824127 ≤ w :=
+    fast_advance (U:=260000000) (T:=65000000) (L:=509) (m:=4) (M:=4)
+      (W:=31) (C:=1064272267) (f:=29) (t:=185)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 4664 < H ∧ 1361183025 ≤ w :=
+    fast_advance (U:=260000000) (T:=65000000) (L:=509) (m:=4) (M:=5)
+      (W:=31) (C:=1225312719) (f:=30) (t:=199)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 4944 < H ∧ 1613016387 ≤ w :=
+    fast_advance (U:=260000000) (T:=65000000) (L:=509) (m:=5) (M:=6)
+      (W:=31) (C:=1459508138) (f:=30) (t:=211)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 5241 < H ∧ 1912711136 ≤ w :=
+    fast_advance (U:=260000000) (T:=65000000) (L:=509) (m:=6) (M:=7)
+      (W:=31) (C:=1738655151) (f:=30) (t:=223)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 5556 < H ∧ 2267601017 ≤ w :=
+    fast_advance (U:=260000000) (T:=65000000) (L:=509) (m:=7) (M:=8)
+      (W:=32) (C:=2071369320) (f:=30) (t:=237)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 5890 < H ∧ 2602789422 ≤ w :=
+    fast_advance (U:=260000000) (T:=65000000) (L:=509) (m:=8) (M:=10)
+      (W:=32) (C:=2388230166) (f:=31) (t:=251)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 6244 < H ∧ 3087881750 ≤ w :=
+    fast_advance (U:=260000000) (T:=65000000) (L:=509) (m:=9) (M:=11)
+      (W:=32) (C:=2845239704) (f:=31) (t:=266)
+      span cube hc cp ph hs sep eq cap lag z w0 (by decide +kernel)
+  have z : 6619 < H ∧ 3663548303 ≤ w :=
+    fast_advance (U:=611000000) (T:=122200000) (L:=929) (m:=5) (M:=5)
+      (W:=32) (C:=3389278179) (f:=31) (t:=282)
+      span cube hc cp ph hs sep eq cap lag z w2 (by decide +kernel)
+  have z : 7017 < H ∧ 4348226070 ≤ w :=
+    fast_advance (U:=611000000) (T:=122200000) (L:=929) (m:=5) (M:=7)
+      (W:=33) (C:=4038168237) (f:=31) (t:=299)
+      span cube hc cp ph hs sep eq cap lag z w2 (by decide +kernel)
+  have z : 7439 < H ∧ 4999071528 ≤ w :=
+    fast_advance (U:=611000000) (T:=87285715) (L:=509) (m:=7) (M:=8)
+      (W:=33) (C:=4661066605) (f:=32) (t:=318)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 7886 < H ∧ 5935090426 ≤ w :=
+    fast_advance (U:=611000000) (T:=87285715) (L:=509) (m:=8) (M:=9)
+      (W:=33) (C:=5552797996) (f:=32) (t:=337)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 8360 < H ∧ 7048048650 ≤ w :=
+    fast_advance (U:=611000000) (T:=87285715) (L:=509) (m:=9) (M:=11)
+      (W:=33) (C:=6615464158) (f:=32) (t:=357)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 8862 < H ∧ 8368524638 ≤ w :=
+    fast_advance (U:=611000000) (T:=87285715) (L:=509) (m:=11) (M:=13)
+      (W:=33) (C:=7880189568) (f:=32) (t:=379)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 9394 < H ∧ 9637509680 ≤ w :=
+    fast_advance (U:=611000000) (T:=87285715) (L:=509) (m:=13) (M:=15)
+      (W:=34) (C:=9101837842) (f:=33) (t:=401)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 9958 < H ∧ 11445909320 ≤ w :=
+    fast_advance (U:=611000000) (T:=87285715) (L:=509) (m:=15) (M:=18)
+      (W:=34) (C:=10841609057) (f:=33) (t:=426)
+      span cube hc cp ph hs sep eq cap lag z w1 (by decide +kernel)
+  have z : 10556 < H ∧ 13598616111 ≤ w :=
+    fast_advance (U:=1536000000) (T:=219428572) (L:=1139) (m:=7) (M:=8)
+      (W:=34) (C:=12914436991) (f:=33) (t:=451)
+      span cube hc cp ph hs sep eq cap lag z w5 (by decide +kernel)
+  have z : 11190 < H ∧ 16157695165 ≤ w :=
+    fast_advance (U:=1536000000) (T:=192000000) (L:=929) (m:=8) (M:=10)
+      (W:=34) (C:=15383939155) (f:=33) (t:=478)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 11862 < H ∧ 18633875175 ≤ w :=
+    fast_advance (U:=1536000000) (T:=192000000) (L:=929) (m:=10) (M:=12)
+      (W:=35) (C:=17786317872) (f:=34) (t:=507)
+      span cube hc cp ph hs sep eq cap lag z w4 (by decide +kernel)
+  have z : 12574 < H ∧ 22142466481 ≤ w :=
+    fast_advance (U:=1536000000) (T:=139636364) (L:=509) (m:=12) (M:=14)
+      (W:=35) (C:=21185202848) (f:=34) (t:=538)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 13329 < H ∧ 26318071693 ≤ w :=
+    fast_advance (U:=1536000000) (T:=139636364) (L:=509) (m:=14) (M:=17)
+      (W:=35) (C:=25235094428) (f:=34) (t:=570)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 14129 < H ∧ 31281968470 ≤ w :=
+    fast_advance (U:=1536000000) (T:=139636364) (L:=509) (m:=17) (M:=20)
+      (W:=35) (C:=30057058766) (f:=34) (t:=604)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 14977 < H ∧ 36119575035 ≤ w :=
+    fast_advance (U:=1536000000) (T:=139636364) (L:=509) (m:=20) (M:=23)
+      (W:=36) (C:=34777435193) (f:=35) (t:=641)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 15876 < H ∧ 42942062852 ≤ w :=
+    fast_advance (U:=1536000000) (T:=139636364) (L:=509) (m:=23) (M:=27)
+      (W:=36) (C:=41423454193) (f:=35) (t:=679)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  have z : 16384 < H ∧ 49043411741 ≤ w :=
+    fast_advance (U:=1536000000) (T:=139636364) (L:=509) (m:=27) (M:=31)
+      (W:=36) (C:=45528448176) (f:=35) (t:=720)
+      span cube hc cp ph hs sep eq cap lag z w3 (by decide +kernel)
+  exact ⟨z.1,le_trans (by decide) z.2⟩
 
 end KaneFinite
 end
 
-/- Source module ThinTape -/
+/- Source module LiteMidStrip0 -/
 section
 namespace KaneFinite
 
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma thin_0_0 : Rush.block 16 Rush.m37175 3780 283683 30 210 = true := by decide +kernel
+lemma mid_unit_0_0 : Quick.block 16 Rush.m24523 420 619048 = true := by decide +kernel
 
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma thin_0_1 : Rush.block 14 Rush.m37175 3780 349219 30 210 = true := by decide +kernel
+lemma mid_unit_0_1 : Quick.block 16 Rush.m24523 420 684584 = true := by decide +kernel
 
-theorem thin_window_0 : Windows 1072324050 1359958154 4020 := by
-  have z := Rush.cover (L:=4020) Rush.verified37175 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_0_0
-  have z := z.chain (Rush.cover (L:=4020) Rush.verified37175 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_0_1) (by decide)
-  exact z.trim (by decide) (by decide)
-
-end KaneFinite
-
-
-namespace KaneFinite
-
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma thin_1_0 : Rush.block 16 Rush.m24523 840 535692 30 210 = true := by decide +kernel
+lemma mid_unit_0_2 : Quick.block 14 Rush.m24523 420 750120 = true := by decide +kernel
 
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma thin_1_1 : Rush.block 16 Rush.m24523 840 601228 30 210 = true := by decide +kernel
+lemma mid_unit_0_3 : Quick.block 12 Rush.m24523 420 766504 = true := by decide +kernel
 
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma thin_1_2 : Rush.block 15 Rush.m24523 840 666764 30 210 = true := by decide +kernel
+lemma mid_unit_0_4 : Quick.block 11 Rush.m24523 420 770600 = true := by decide +kernel
 
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma thin_1_3 : Rush.block 14 Rush.m24523 840 699532 30 210 = true := by decide +kernel
+lemma mid_unit_0_5 : Quick.block 10 Rush.m24523 420 772648 = true := by decide +kernel
 
-theorem thin_window_1 : Windows 449982293 599976031 1080 := by
-  have z := Rush.cover (L:=1080) Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_1_0
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_1_1) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_1_2) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_1_3) (by decide)
-  exact z.trim (by decide) (by decide)
-
-end KaneFinite
-
-
-namespace KaneFinite
-
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 23000000 in
 set_option maxRecDepth 5000 in
-lemma thin_2_0 : Rush.block 16 Rush.m26413 630 877925 30 210 = true := by decide +kernel
+lemma mid_unit_0_6 : Quick.block 10 Rush.m24523 420 773672 = true := by decide +kernel
 
-set_option maxHeartbeats 30000000 in
+set_option maxHeartbeats 2200000 in
 set_option maxRecDepth 5000 in
-lemma thin_2_1 : Rush.block 16 Rush.m26413 630 943461 30 210 = true := by decide +kernel
+lemma mid_frame_0
+    (e0 : Quick.block 16 Rush.m24523 420 619048 = true)
+    (e1 : Quick.block 16 Rush.m24523 420 684584 = true)
+    (e2 : Quick.block 14 Rush.m24523 420 750120 = true)
+    (e3 : Quick.block 12 Rush.m24523 420 766504 = true)
+    (e4 : Quick.block 11 Rush.m24523 420 770600 = true)
+    (e5 : Quick.block 10 Rush.m24523 420 772648 = true)
+    (e6 : Quick.block 10 Rush.m24523 420 773672 = true) :
+    Windows 260000509 325000509 509 := by
+  have w0 := Quick.cover (n:=16) (s:=420) (d:=619048) (L:=509)
+    Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=420) (d:=684584) (L:=509)
+    Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=14) (s:=420) (d:=750120) (L:=509)
+    Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=12) (s:=420) (d:=766504) (L:=509)
+    Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=11) (s:=420) (d:=770600) (L:=509)
+    Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=10) (s:=420) (d:=772648) (L:=509)
+    Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  have w6 := Quick.cover (n:=10) (s:=420) (d:=773672) (L:=509)
+    Rush.verified24523 (by decide) (by decide) (by decide) (by decide) (by decide) e6
+  have joined := Windows.chain joined w6 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
 
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_2_2 : Rush.block 16 Rush.m26413 630 1008997 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_2_3 : Rush.block 15 Rush.m26413 630 1074533 30 210 = true := by decide +kernel
-
-theorem thin_window_2 : Windows 553093022 691366060 870 := by
-  have z := Rush.cover (L:=870) Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_2_0
-  have z := z.chain (Rush.cover (L:=870) Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_2_1) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_2_2) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_2_3) (by decide)
-  exact z.trim (by decide) (by decide)
-
-end KaneFinite
-
-
-namespace KaneFinite
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_3_0 : Rush.block 16 Rush.m33897 840 1089285 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_3_1 : Rush.block 16 Rush.m33897 840 1154821 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_3_2 : Rush.block 16 Rush.m33897 840 1220357 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_3_3 : Rush.block 16 Rush.m33897 840 1285893 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_3_4 : Rush.block 14 Rush.m33897 840 1351429 30 210 = true := by decide +kernel
-
-theorem thin_window_3 : Windows 914999700 1143749355 1080 := by
-  have z := Rush.cover (L:=1080) Rush.verified33897 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_3_0
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified33897 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_3_1) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified33897 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_3_2) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified33897 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_3_3) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified33897 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_3_4) (by decide)
-  exact z.trim (by decide) (by decide)
-
-end KaneFinite
-
-
-namespace KaneFinite
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_4_0 : Rush.block 16 Rush.m39205 630 2030070 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_4_1 : Rush.block 16 Rush.m39205 630 2095606 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_4_2 : Rush.block 16 Rush.m39205 630 2161142 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_4_3 : Rush.block 16 Rush.m39205 630 2226678 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_4_4 : Rush.block 16 Rush.m39205 630 2292214 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_4_5 : Rush.block 16 Rush.m39205 630 2357750 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_4_6 : Rush.block 14 Rush.m39205 630 2423286 41 199 = true := by decide +kernel
-
-theorem thin_window_4 : Windows 1278944463 1534733182 870 := by
-  have z := Rush.cover (L:=870) Rush.verified39205 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_4_0
-  have z := z.chain (Rush.cover (L:=870) Rush.verified39205 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_4_1) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified39205 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_4_2) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified39205 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_4_3) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified39205 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_4_4) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified39205 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_4_5) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified39205 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_4_6) (by decide)
-  exact z.trim (by decide) (by decide)
-
-end KaneFinite
-
-
-namespace KaneFinite
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_5_0 : Rush.block 16 Rush.m48328 840 2370812 31 209 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_5_1 : Rush.block 16 Rush.m48328 840 2436348 31 209 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_5_2 : Rush.block 16 Rush.m48328 840 2501884 31 209 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_5_3 : Rush.block 16 Rush.m48328 840 2567420 31 209 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_5_4 : Rush.block 16 Rush.m48328 840 2632956 31 209 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_5_5 : Rush.block 16 Rush.m48328 840 2698492 31 209 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_5_6 : Rush.block 14 Rush.m48328 840 2764028 31 209 = true := by decide +kernel
-
-theorem thin_window_5 : Windows 1991482345 2323395890 1080 := by
-  have z := Rush.cover (L:=1080) Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_5_0
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_5_1) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_5_2) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_5_3) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_5_4) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_5_5) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_5_6) (by decide)
-  exact z.trim (by decide) (by decide)
-
-end KaneFinite
-
-
-namespace KaneFinite
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_0 : Rush.block 16 Rush.m55656 840 3212462 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_1 : Rush.block 16 Rush.m55656 840 3277998 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_2 : Rush.block 16 Rush.m55656 840 3343534 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_3 : Rush.block 16 Rush.m55656 840 3409070 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_4 : Rush.block 16 Rush.m55656 840 3474606 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_5 : Rush.block 16 Rush.m55656 840 3540142 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_6 : Rush.block 16 Rush.m55656 840 3605678 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_6_7 : Rush.block 14 Rush.m55656 840 3671214 30 210 = true := by decide +kernel
-
-theorem thin_window_6 : Windows 2698468413 3083963747 1080 := by
-  have z := Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_0
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_1) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_2) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_3) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_4) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_5) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_6) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified55656 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_6_7) (by decide)
-  exact z.trim (by decide) (by decide)
-
-end KaneFinite
-
-
-namespace KaneFinite
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_0 : Rush.block 16 Rush.m62468 840 4170359 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_1 : Rush.block 16 Rush.m62468 840 4235895 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_2 : Rush.block 16 Rush.m62468 840 4301431 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_3 : Rush.block 16 Rush.m62468 840 4366967 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_4 : Rush.block 16 Rush.m62468 840 4432503 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_5 : Rush.block 16 Rush.m62468 840 4498039 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_6 : Rush.block 16 Rush.m62468 840 4563575 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 30000000 in
-set_option maxRecDepth 5000 in
-lemma thin_7_7 : Rush.block 14 Rush.m62468 840 4629111 37 203 = true := by decide +kernel
-
-theorem thin_window_7 : Windows 3503101919 3892335346 1080 := by
-  have z := Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_0
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_1) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_2) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_3) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_4) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_5) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_6) (by decide)
-  have z := z.chain (Rush.cover (L:=1080) Rush.verified62468 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) thin_7_7) (by decide)
-  exact z.trim (by decide) (by decide)
+lemma mid_strip_0 : Windows 260000509 325000509 509 :=
+  mid_frame_0 mid_unit_0_0 mid_unit_0_1 mid_unit_0_2 mid_unit_0_3 mid_unit_0_4 mid_unit_0_5 mid_unit_0_6
 
 end KaneFinite
 end
 
-/- Source module TickRange16 -/
+/- Source module LiteMidStrip1 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_1_0 : Quick.block 16 Rush.m26413 420 1454762 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_1_1 : Quick.block 16 Rush.m26413 420 1520298 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_1_2 : Quick.block 16 Rush.m26413 420 1585834 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_1_3 : Quick.block 13 Rush.m26413 420 1651370 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_1_4 : Quick.block 11 Rush.m32747 420 1659562 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_1_5 : Quick.block 10 Rush.m32747 420 1661610 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma mid_frame_1
+    (e0 : Quick.block 16 Rush.m26413 420 1454762 = true)
+    (e1 : Quick.block 16 Rush.m26413 420 1520298 = true)
+    (e2 : Quick.block 16 Rush.m26413 420 1585834 = true)
+    (e3 : Quick.block 13 Rush.m26413 420 1651370 = true)
+    (e4 : Quick.block 11 Rush.m32747 420 1659562 = true)
+    (e5 : Quick.block 10 Rush.m32747 420 1661610 = true) :
+    Windows 611000509 698286224 509 := by
+  have w0 := Quick.cover (n:=16) (s:=420) (d:=1454762) (L:=509)
+    Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=420) (d:=1520298) (L:=509)
+    Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=16) (s:=420) (d:=1585834) (L:=509)
+    Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=13) (s:=420) (d:=1651370) (L:=509)
+    Rush.verified26413 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=11) (s:=420) (d:=1659562) (L:=509)
+    Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=10) (s:=420) (d:=1661610) (L:=509)
+    Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma mid_strip_1 : Windows 611000509 698286224 509 :=
+  mid_frame_1 mid_unit_1_0 mid_unit_1_1 mid_unit_1_2 mid_unit_1_3 mid_unit_1_4 mid_unit_1_5
+
+end KaneFinite
+end
+
+/- Source module LiteMidStrip2 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_2_0 : Quick.block 15 Rush.m32747 840 831293 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_2_1 : Quick.block 13 Rush.m32747 840 864061 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_2_2 : Quick.block 10 Rush.m32747 840 872253 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma mid_frame_2
+    (e0 : Quick.block 15 Rush.m32747 840 831293 = true)
+    (e1 : Quick.block 13 Rush.m32747 840 864061 = true)
+    (e2 : Quick.block 10 Rush.m32747 840 872253 = true) :
+    Windows 698286644 733200929 929 := by
+  have w0 := Quick.cover (n:=15) (s:=840) (d:=831293) (L:=929)
+    Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=13) (s:=840) (d:=864061) (L:=929)
+    Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=10) (s:=840) (d:=872253) (L:=929)
+    Rush.verified32747 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma mid_strip_2 : Windows 698286644 733200929 929 :=
+  mid_frame_2 mid_unit_2_0 mid_unit_2_1 mid_unit_2_2
+
+end KaneFinite
+end
+
+/- Source module LiteMidStrip3 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_3_0 : Quick.block 16 Rush.m48328 420 3657143 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_3_1 : Quick.block 16 Rush.m48328 420 3722679 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_3_2 : Quick.block 16 Rush.m48328 420 3788215 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_3_3 : Quick.block 16 Rush.m48328 420 3853751 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_3_4 : Quick.block 16 Rush.m48328 420 3919287 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_3_5 : Quick.block 12 Rush.m48328 420 3984823 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_3_6 : Quick.block 10 Rush.m48328 420 3988919 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma mid_frame_3
+    (e0 : Quick.block 16 Rush.m48328 420 3657143 = true)
+    (e1 : Quick.block 16 Rush.m48328 420 3722679 = true)
+    (e2 : Quick.block 16 Rush.m48328 420 3788215 = true)
+    (e3 : Quick.block 16 Rush.m48328 420 3853751 = true)
+    (e4 : Quick.block 16 Rush.m48328 420 3919287 = true)
+    (e5 : Quick.block 12 Rush.m48328 420 3984823 = true)
+    (e6 : Quick.block 10 Rush.m48328 420 3988919 = true) :
+    Windows 1536000509 1675636873 509 := by
+  have w0 := Quick.cover (n:=16) (s:=420) (d:=3657143) (L:=509)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=420) (d:=3722679) (L:=509)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=16) (s:=420) (d:=3788215) (L:=509)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=16) (s:=420) (d:=3853751) (L:=509)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=16) (s:=420) (d:=3919287) (L:=509)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=12) (s:=420) (d:=3984823) (L:=509)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  have w6 := Quick.cover (n:=10) (s:=420) (d:=3988919) (L:=509)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e6
+  have joined := Windows.chain joined w6 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma mid_strip_3 : Windows 1536000509 1675636873 509 :=
+  mid_frame_3 mid_unit_3_0 mid_unit_3_1 mid_unit_3_2 mid_unit_3_3 mid_unit_3_4 mid_unit_3_5 mid_unit_3_6
+
+end KaneFinite
+end
+
+/- Source module LiteMidStrip4 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_4_0 : Quick.block 15 Rush.m48328 840 1994806 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_4_1 : Quick.block 14 Rush.m48328 840 2027574 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_4_2 : Quick.block 13 Rush.m48328 840 2043958 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_4_3 : Quick.block 12 Rush.m48328 840 2052150 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_4_4 : Quick.block 10 Rush.m48328 840 2056246 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma mid_frame_4
+    (e0 : Quick.block 15 Rush.m48328 840 1994806 = true)
+    (e1 : Quick.block 14 Rush.m48328 840 2027574 = true)
+    (e2 : Quick.block 13 Rush.m48328 840 2043958 = true)
+    (e3 : Quick.block 12 Rush.m48328 840 2052150 = true)
+    (e4 : Quick.block 10 Rush.m48328 840 2056246 = true) :
+    Windows 1675637293 1728000929 929 := by
+  have w0 := Quick.cover (n:=15) (s:=840) (d:=1994806) (L:=929)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=14) (s:=840) (d:=2027574) (L:=929)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=13) (s:=840) (d:=2043958) (L:=929)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=12) (s:=840) (d:=2052150) (L:=929)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=10) (s:=840) (d:=2056246) (L:=929)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma mid_strip_4 : Windows 1675637293 1728000929 929 :=
+  mid_frame_4 mid_unit_4_0 mid_unit_4_1 mid_unit_4_2 mid_unit_4_3 mid_unit_4_4
+
+end KaneFinite
+end
+
+/- Source module LiteMidStrip5 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_5_0 : Quick.block 14 Rush.m48328 1050 1645715 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_5_1 : Quick.block 13 Rush.m48328 1050 1662099 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_5_2 : Quick.block 10 Rush.m48328 1050 1670291 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma mid_unit_5_3 : Quick.block 10 Rush.m48328 1050 1671315 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma mid_frame_5
+    (e0 : Quick.block 14 Rush.m48328 1050 1645715 = true)
+    (e1 : Quick.block 13 Rush.m48328 1050 1662099 = true)
+    (e2 : Quick.block 10 Rush.m48328 1050 1670291 = true)
+    (e3 : Quick.block 10 Rush.m48328 1050 1671315 = true) :
+    Windows 1728001139 1755429711 1139 := by
+  have w0 := Quick.cover (n:=14) (s:=1050) (d:=1645715) (L:=1139)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=13) (s:=1050) (d:=1662099) (L:=1139)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=10) (s:=1050) (d:=1670291) (L:=1139)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=10) (s:=1050) (d:=1671315) (L:=1139)
+    Rush.verified48328 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma mid_strip_5 : Windows 1728001139 1755429711 1139 :=
+  mid_frame_5 mid_unit_5_0 mid_unit_5_1 mid_unit_5_2 mid_unit_5_3
+
+end KaneFinite
+end
+
+/- Source module LiteMidSum -/
 section
 namespace KaneFinite
 
@@ -17667,8 +18538,7 @@ theorem after_4096 {a c w H h : ℕ} (pa : 0 < a) (span : H = c-a)
     (cube : 4*((a:ℝ)+1)*Real.log ((a:ℝ)+1) ≤ (H:ℝ)^3)
     (eq : c.descFactorial H = w.descFactorial h) : 16384 < H ∧ 49043411741 ≤ w :=
   after_4096_from pa span low cap ph hs sep bound cube eq windows_4096
-    thin_window_0 thin_window_1 thin_window_2 thin_window_3
-    thin_window_4 thin_window_5 thin_window_6 thin_window_7
+    mid_strip_0 mid_strip_1 mid_strip_2 mid_strip_3 mid_strip_4 mid_strip_5
 
 end KaneFinite
 end
@@ -17799,18 +18669,23 @@ theorem from_strips {a c w H h : ℕ} (pa : 0 < a) (span : H=c-a)
     (bound : w < 2*c^(Nat.log 2 H+1))
     (cube : 4*((a:ℝ)+1)*log ((a:ℝ)+1) ≤ (H:ℝ)^3)
     (eq : c.descFactorial H = w.descFactorial h)
-    (r0 : Windows 4457710452 4862956778 870)
-    (r1 : Windows 6845273987 7273103557 870)
-    (r2 : Windows 12767823491 13518871881 870)
-    (r3 : Windows 20788965784 21558927448 870)
-    (r4 : Windows 34838032982 35893730925 870) :
+    (r0 : Windows 4850000509 5135294627 509)
+    (r1 : Windows 5135294837 5196429291 719)
+    (r2 : Windows 5196429711 5223078063 1139)
+    (r3 : Windows 5223078273 5335001349 1349)
+    (r4 : Windows 20414000509 20973288181 509)
+    (r5 : Windows 20973288391 21170074794 719)
+    (r6 : Windows 21170075424 21341910440 1349)
+    (r7 : Windows 21341910650 21548112671 1559)
+    (r8 : Windows 21548112881 21689876769 1769)
+    (r9 : Windows 21689876979 21872144837 1979) :
     65536 < H ∧ 2520994705244 ≤ w ∧ (H ≤ 262144 → H ≤ h+30) := by
   have hh : 4096 < H := lt_of_not_ge (fun z =>
     small_4096 pa span low z ph hs sep bound cube eq)
   obtain ⟨start,lower⟩ := after_4096 pa span hh cap ph hs sep bound cube eq
   have gap := fun cap' : H ≤ 262144 => thirty pa span start cap' ph hs sep bound cube eq
   have go := fun q : H ≤ h+30 =>
-    after_16384_from span start cap ph hs sep cube eq q lower r0 r1 r2 r3 r4
+    after_16384_from span start cap ph hs sep cube eq q lower r0 r1 r2 r3 r4 r5 r6 r7 r8 r9
   by_cases ht : H ≤ 262144
   · have p := go (gap ht)
     exact ⟨p.1,p.2,gap⟩
@@ -17822,614 +18697,853 @@ theorem from_strips {a c w H h : ℕ} (pa : 0 < a) (span : H=c-a)
 end KaneDyadic
 end
 
-/- Source module HighStrip0 -/
+/- Source module LiteHighStrip0 -/
 section
 namespace KaneFinite
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_0 : Rush.block 16 Rush.m69790 630 7075729 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_0 : Quick.block 16 Rush.m85316 420 11547620 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_1 : Rush.block 16 Rush.m69790 630 7141264 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_1 : Quick.block 16 Rush.m85316 420 11613156 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_2 : Rush.block 16 Rush.m69790 630 7206799 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_2 : Quick.block 16 Rush.m85316 420 11678692 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_3 : Rush.block 16 Rush.m69790 630 7272334 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_3 : Quick.block 16 Rush.m85316 420 11744228 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_4 : Rush.block 16 Rush.m69790 630 7337869 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_4 : Quick.block 16 Rush.m85316 420 11809764 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_5 : Rush.block 16 Rush.m69790 630 7403404 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_5 : Quick.block 16 Rush.m85316 420 11875300 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_6 : Rush.block 16 Rush.m69790 630 7468939 37 203 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_6 : Quick.block 16 Rush.m85316 420 11940836 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_7 : Rush.block 16 Rush.m69790 630 7534474 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_7 : Quick.block 16 Rush.m85316 420 12006372 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_8 : Rush.block 16 Rush.m69790 630 7600009 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_8 : Quick.block 16 Rush.m85316 420 12071908 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_9 : Rush.block 15 Rush.m69790 630 7665544 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_9 : Quick.block 16 Rush.m85316 420 12137444 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_10 : Rush.block 14 Rush.m69790 630 7698311 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_10 : Quick.block 14 Rush.m85316 420 12202980 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_0_11 : Rush.block 14 Rush.m69790 630 7714694 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_11 : Quick.block 12 Rush.m85316 420 12219364 = true := by decide +kernel
 
-theorem high_strip0 : Windows 4457710452 4862956778 870 := by
-  have z := Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_0
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_1) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_2) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_3) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_4) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_5) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_6) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_7) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_8) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_9) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_10) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified69790 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_0_11) (by decide)
-  exact z.trim (by decide) (by decide)
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_12 : Quick.block 11 Rush.m85316 420 12223460 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_13 : Quick.block 10 Rush.m85316 420 12225508 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_0_14 : Quick.block 10 Rush.m85316 420 12226532 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_0
+    (e0 : Quick.block 16 Rush.m85316 420 11547620 = true)
+    (e1 : Quick.block 16 Rush.m85316 420 11613156 = true)
+    (e2 : Quick.block 16 Rush.m85316 420 11678692 = true)
+    (e3 : Quick.block 16 Rush.m85316 420 11744228 = true)
+    (e4 : Quick.block 16 Rush.m85316 420 11809764 = true)
+    (e5 : Quick.block 16 Rush.m85316 420 11875300 = true)
+    (e6 : Quick.block 16 Rush.m85316 420 11940836 = true)
+    (e7 : Quick.block 16 Rush.m85316 420 12006372 = true)
+    (e8 : Quick.block 16 Rush.m85316 420 12071908 = true)
+    (e9 : Quick.block 16 Rush.m85316 420 12137444 = true)
+    (e10 : Quick.block 14 Rush.m85316 420 12202980 = true)
+    (e11 : Quick.block 12 Rush.m85316 420 12219364 = true)
+    (e12 : Quick.block 11 Rush.m85316 420 12223460 = true)
+    (e13 : Quick.block 10 Rush.m85316 420 12225508 = true)
+    (e14 : Quick.block 10 Rush.m85316 420 12226532 = true) :
+    Windows 4850000509 5135294627 509 := by
+  have w0 := Quick.cover (n:=16) (s:=420) (d:=11547620) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=420) (d:=11613156) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=16) (s:=420) (d:=11678692) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=16) (s:=420) (d:=11744228) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=16) (s:=420) (d:=11809764) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=16) (s:=420) (d:=11875300) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  have w6 := Quick.cover (n:=16) (s:=420) (d:=11940836) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e6
+  have joined := Windows.chain joined w6 (by decide)
+  have w7 := Quick.cover (n:=16) (s:=420) (d:=12006372) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e7
+  have joined := Windows.chain joined w7 (by decide)
+  have w8 := Quick.cover (n:=16) (s:=420) (d:=12071908) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e8
+  have joined := Windows.chain joined w8 (by decide)
+  have w9 := Quick.cover (n:=16) (s:=420) (d:=12137444) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e9
+  have joined := Windows.chain joined w9 (by decide)
+  have w10 := Quick.cover (n:=14) (s:=420) (d:=12202980) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e10
+  have joined := Windows.chain joined w10 (by decide)
+  have w11 := Quick.cover (n:=12) (s:=420) (d:=12219364) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e11
+  have joined := Windows.chain joined w11 (by decide)
+  have w12 := Quick.cover (n:=11) (s:=420) (d:=12223460) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e12
+  have joined := Windows.chain joined w12 (by decide)
+  have w13 := Quick.cover (n:=10) (s:=420) (d:=12225508) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e13
+  have joined := Windows.chain joined w13 (by decide)
+  have w14 := Quick.cover (n:=10) (s:=420) (d:=12226532) (L:=509)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e14
+  have joined := Windows.chain joined w14 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma fast_strip_0 : Windows 4850000509 5135294627 509 :=
+  fast_frame_0 fast_block_0_0 fast_block_0_1 fast_block_0_2 fast_block_0_3 fast_block_0_4 fast_block_0_5 fast_block_0_6 fast_block_0_7 fast_block_0_8 fast_block_0_9 fast_block_0_10 fast_block_0_11 fast_block_0_12 fast_block_0_13 fast_block_0_14
 
 end KaneFinite
 end
 
-/- Source module HighStrip1 -/
+/- Source module LiteHighStrip1 -/
 section
 namespace KaneFinite
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_0 : Rush.block 16 Rush.m85316 630 10865513 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_1_0 : Quick.block 16 Rush.m85316 630 8151261 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_1 : Rush.block 16 Rush.m85316 630 10931048 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_1_1 : Quick.block 14 Rush.m85316 630 8216797 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_2 : Rush.block 16 Rush.m85316 630 10996583 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_1_2 : Quick.block 13 Rush.m85316 630 8233181 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_3 : Rush.block 16 Rush.m85316 630 11062118 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_1_3 : Quick.block 12 Rush.m85316 630 8241373 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_4 : Rush.block 16 Rush.m85316 630 11127653 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_1_4 : Quick.block 11 Rush.m85316 630 8245469 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_5 : Rush.block 16 Rush.m85316 630 11193188 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_1_5 : Quick.block 10 Rush.m85316 630 8247517 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_6 : Rush.block 16 Rush.m85316 630 11258723 30 210 = true := by decide +kernel
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_1
+    (e0 : Quick.block 16 Rush.m85316 630 8151261 = true)
+    (e1 : Quick.block 14 Rush.m85316 630 8216797 = true)
+    (e2 : Quick.block 13 Rush.m85316 630 8233181 = true)
+    (e3 : Quick.block 12 Rush.m85316 630 8241373 = true)
+    (e4 : Quick.block 11 Rush.m85316 630 8245469 = true)
+    (e5 : Quick.block 10 Rush.m85316 630 8247517 = true) :
+    Windows 5135294837 5196429291 719 := by
+  have w0 := Quick.cover (n:=16) (s:=630) (d:=8151261) (L:=719)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=14) (s:=630) (d:=8216797) (L:=719)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=13) (s:=630) (d:=8233181) (L:=719)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=12) (s:=630) (d:=8241373) (L:=719)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=11) (s:=630) (d:=8245469) (L:=719)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=10) (s:=630) (d:=8247517) (L:=719)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_7 : Rush.block 16 Rush.m85316 630 11324258 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_8 : Rush.block 16 Rush.m85316 630 11389793 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_9 : Rush.block 16 Rush.m85316 630 11455328 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_10 : Rush.block 14 Rush.m85316 630 11520863 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_1_11 : Rush.block 14 Rush.m85316 630 11537246 30 210 = true := by decide +kernel
-
-theorem high_strip1 : Windows 6845273987 7273103557 870 := by
-  have z := Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_0
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_1) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_2) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_3) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_4) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_5) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_6) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_7) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_8) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_9) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_10) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_1_11) (by decide)
-  exact z.trim (by decide) (by decide)
+lemma fast_strip_1 : Windows 5135294837 5196429291 719 :=
+  fast_frame_1 fast_block_1_0 fast_block_1_1 fast_block_1_2 fast_block_1_3 fast_block_1_4 fast_block_1_5
 
 end KaneFinite
 end
 
-/- Source module HighStrip2 -/
+/- Source module LiteHighStrip2 -/
 section
 namespace KaneFinite
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_0 : Rush.block 16 Rush.m116282 630 20266385 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_2_0 : Quick.block 14 Rush.m85316 1050 4948980 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_1 : Rush.block 16 Rush.m116282 630 20331920 71 169 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_2_1 : Quick.block 13 Rush.m85316 1050 4965364 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_2 : Rush.block 16 Rush.m116282 630 20397455 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_2_2 : Quick.block 10 Rush.m85316 1050 4973556 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_3 : Rush.block 16 Rush.m116282 630 20462990 31 209 = true := by decide +kernel
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_2
+    (e0 : Quick.block 14 Rush.m85316 1050 4948980 = true)
+    (e1 : Quick.block 13 Rush.m85316 1050 4965364 = true)
+    (e2 : Quick.block 10 Rush.m85316 1050 4973556 = true) :
+    Windows 5196429711 5223078063 1139 := by
+  have w0 := Quick.cover (n:=14) (s:=1050) (d:=4948980) (L:=1139)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=13) (s:=1050) (d:=4965364) (L:=1139)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=10) (s:=1050) (d:=4973556) (L:=1139)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_4 : Rush.block 16 Rush.m116282 630 20528525 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_5 : Rush.block 16 Rush.m116282 630 20594060 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_6 : Rush.block 16 Rush.m116282 630 20659595 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_7 : Rush.block 16 Rush.m116282 630 20725130 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_8 : Rush.block 16 Rush.m116282 630 20790665 101 139 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_9 : Rush.block 16 Rush.m116282 630 20856200 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_10 : Rush.block 16 Rush.m116282 630 20921735 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_11 : Rush.block 16 Rush.m116282 630 20987270 37 203 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_12 : Rush.block 16 Rush.m116282 630 21052805 71 169 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_13 : Rush.block 16 Rush.m116282 630 21118340 83 157 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_14 : Rush.block 16 Rush.m116282 630 21183875 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_15 : Rush.block 16 Rush.m116282 630 21249410 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_16 : Rush.block 16 Rush.m116282 630 21314945 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_17 : Rush.block 16 Rush.m116282 630 21380480 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_2_18 : Rush.block 14 Rush.m116282 630 21446015 30 210 = true := by decide +kernel
-
-theorem high_strip2 : Windows 12767823491 13518871881 870 := by
-  have z := Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_0
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_1) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_2) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_3) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_4) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_5) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_6) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_7) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_8) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_9) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_10) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_11) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_12) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_13) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_14) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_15) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_16) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_17) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified116282 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_2_18) (by decide)
-  exact z.trim (by decide) (by decide)
+lemma fast_strip_2 : Windows 5196429711 5223078063 1139 :=
+  fast_frame_2 fast_block_2_0 fast_block_2_1 fast_block_2_2
 
 end KaneFinite
 end
 
-/- Source module HighStrip3 -/
+/- Source module LiteHighStrip3 -/
 section
 namespace KaneFinite
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_0 : Rush.block 16 Rush.m146844 630 32998357 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_3_0 : Quick.block 16 Rush.m85316 1260 4145300 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_1 : Rush.block 16 Rush.m146844 630 33063892 113 127 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_3_1 : Quick.block 14 Rush.m85316 1260 4210836 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_2 : Rush.block 16 Rush.m146844 630 33129427 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_3_2 : Quick.block 12 Rush.m85316 1260 4227220 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_3 : Rush.block 16 Rush.m146844 630 33194962 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_3_3 : Quick.block 11 Rush.m85316 1260 4231316 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_4 : Rush.block 16 Rush.m146844 630 33260497 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_3_4 : Quick.block 10 Rush.m85316 1260 4233364 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_5 : Rush.block 16 Rush.m146844 630 33326032 30 210 = true := by decide +kernel
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_3
+    (e0 : Quick.block 16 Rush.m85316 1260 4145300 = true)
+    (e1 : Quick.block 14 Rush.m85316 1260 4210836 = true)
+    (e2 : Quick.block 12 Rush.m85316 1260 4227220 = true)
+    (e3 : Quick.block 11 Rush.m85316 1260 4231316 = true)
+    (e4 : Quick.block 10 Rush.m85316 1260 4233364 = true) :
+    Windows 5223078273 5335001349 1349 := by
+  have w0 := Quick.cover (n:=16) (s:=1260) (d:=4145300) (L:=1349)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=14) (s:=1260) (d:=4210836) (L:=1349)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=12) (s:=1260) (d:=4227220) (L:=1349)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=11) (s:=1260) (d:=4231316) (L:=1349)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=10) (s:=1260) (d:=4233364) (L:=1349)
+    Rush.verified85316 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_6 : Rush.block 16 Rush.m146844 630 33391567 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_7 : Rush.block 16 Rush.m146844 630 33457102 41 199 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_8 : Rush.block 16 Rush.m146844 630 33522637 59 181 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_9 : Rush.block 16 Rush.m146844 630 33588172 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_10 : Rush.block 16 Rush.m146844 630 33653707 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_11 : Rush.block 16 Rush.m146844 630 33719242 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_12 : Rush.block 16 Rush.m146844 630 33784777 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_13 : Rush.block 16 Rush.m146844 630 33850312 109 131 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_14 : Rush.block 16 Rush.m146844 630 33915847 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_15 : Rush.block 16 Rush.m146844 630 33981382 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_16 : Rush.block 16 Rush.m146844 630 34046917 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_17 : Rush.block 16 Rush.m146844 630 34112452 31 209 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_18 : Rush.block 15 Rush.m146844 630 34177987 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_3_19 : Rush.block 14 Rush.m146844 630 34210754 30 210 = true := by decide +kernel
-
-theorem high_strip3 : Windows 20788965784 21558927448 870 := by
-  have z := Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_0
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_1) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_2) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_3) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_4) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_5) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_6) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_7) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_8) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_9) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_10) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_11) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_12) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_13) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_14) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_15) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_16) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_17) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_18) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_3_19) (by decide)
-  exact z.trim (by decide) (by decide)
+lemma fast_strip_3 : Windows 5223078273 5335001349 1349 :=
+  fast_frame_3 fast_block_3_0 fast_block_3_1 fast_block_3_2 fast_block_3_3 fast_block_3_4
 
 end KaneFinite
 end
 
-/- Source module HighStrip4 -/
+/- Source module LiteHighStrip4 -/
 section
 namespace KaneFinite
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_0 : Rush.block 16 Rush.m189477 630 55298464 31 209 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_0 : Quick.block 16 Rush.m146844 420 48604762 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_1 : Rush.block 16 Rush.m189477 630 55363999 31 209 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_1 : Quick.block 16 Rush.m146844 420 48670298 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_2 : Rush.block 16 Rush.m189477 630 55429534 59 181 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_2 : Quick.block 16 Rush.m146844 420 48735834 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_3 : Rush.block 16 Rush.m189477 630 55495069 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_3 : Quick.block 16 Rush.m146844 420 48801370 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_4 : Rush.block 16 Rush.m189477 630 55560604 41 199 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_4 : Quick.block 16 Rush.m146844 420 48866906 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_5 : Rush.block 16 Rush.m189477 630 55626139 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_5 : Quick.block 16 Rush.m146844 420 48932442 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_6 : Rush.block 16 Rush.m189477 630 55691674 149 91 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_6 : Quick.block 16 Rush.m146844 420 48997978 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_7 : Rush.block 16 Rush.m189477 630 55757209 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_7 : Quick.block 16 Rush.m146844 420 49063514 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_8 : Rush.block 16 Rush.m189477 630 55822744 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_8 : Quick.block 16 Rush.m146844 420 49129050 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_9 : Rush.block 16 Rush.m189477 630 55888279 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_9 : Quick.block 16 Rush.m146844 420 49194586 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_10 : Rush.block 16 Rush.m189477 630 55953814 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_10 : Quick.block 16 Rush.m146844 420 49260122 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_11 : Rush.block 16 Rush.m189477 630 56019349 31 209 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_11 : Quick.block 16 Rush.m146844 420 49325658 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_12 : Rush.block 16 Rush.m189477 630 56084884 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_12 : Quick.block 16 Rush.m146844 420 49391194 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_13 : Rush.block 16 Rush.m189477 630 56150419 79 161 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_13 : Quick.block 16 Rush.m146844 420 49456730 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_14 : Rush.block 16 Rush.m189477 630 56215954 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_14 : Quick.block 16 Rush.m146844 420 49522266 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_15 : Rush.block 16 Rush.m189477 630 56281489 47 193 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_15 : Quick.block 16 Rush.m146844 420 49587802 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_16 : Rush.block 16 Rush.m189477 630 56347024 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_16 : Quick.block 16 Rush.m146844 420 49653338 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_17 : Rush.block 16 Rush.m189477 630 56412559 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_17 : Quick.block 16 Rush.m146844 420 49718874 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_18 : Rush.block 16 Rush.m189477 630 56478094 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_18 : Quick.block 16 Rush.m146844 420 49784410 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_19 : Rush.block 16 Rush.m189477 630 56543629 43 197 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_19 : Quick.block 16 Rush.m146844 420 49849946 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_20 : Rush.block 16 Rush.m189477 630 56609164 30 210 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_20 : Quick.block 14 Rush.m146844 420 49915482 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_21 : Rush.block 16 Rush.m189477 630 56674699 73 167 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_21 : Quick.block 12 Rush.m146844 420 49931866 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_22 : Rush.block 16 Rush.m189477 630 56740234 53 187 = true := by decide +kernel
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_4_22 : Quick.block 10 Rush.m146844 420 49935962 = true := by decide +kernel
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_23 : Rush.block 16 Rush.m189477 630 56805769 107 133 = true := by decide +kernel
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_4
+    (e0 : Quick.block 16 Rush.m146844 420 48604762 = true)
+    (e1 : Quick.block 16 Rush.m146844 420 48670298 = true)
+    (e2 : Quick.block 16 Rush.m146844 420 48735834 = true)
+    (e3 : Quick.block 16 Rush.m146844 420 48801370 = true)
+    (e4 : Quick.block 16 Rush.m146844 420 48866906 = true)
+    (e5 : Quick.block 16 Rush.m146844 420 48932442 = true)
+    (e6 : Quick.block 16 Rush.m146844 420 48997978 = true)
+    (e7 : Quick.block 16 Rush.m146844 420 49063514 = true)
+    (e8 : Quick.block 16 Rush.m146844 420 49129050 = true)
+    (e9 : Quick.block 16 Rush.m146844 420 49194586 = true)
+    (e10 : Quick.block 16 Rush.m146844 420 49260122 = true)
+    (e11 : Quick.block 16 Rush.m146844 420 49325658 = true)
+    (e12 : Quick.block 16 Rush.m146844 420 49391194 = true)
+    (e13 : Quick.block 16 Rush.m146844 420 49456730 = true)
+    (e14 : Quick.block 16 Rush.m146844 420 49522266 = true)
+    (e15 : Quick.block 16 Rush.m146844 420 49587802 = true)
+    (e16 : Quick.block 16 Rush.m146844 420 49653338 = true)
+    (e17 : Quick.block 16 Rush.m146844 420 49718874 = true)
+    (e18 : Quick.block 16 Rush.m146844 420 49784410 = true)
+    (e19 : Quick.block 16 Rush.m146844 420 49849946 = true)
+    (e20 : Quick.block 14 Rush.m146844 420 49915482 = true)
+    (e21 : Quick.block 12 Rush.m146844 420 49931866 = true)
+    (e22 : Quick.block 10 Rush.m146844 420 49935962 = true) :
+    Windows 20414000509 20973288181 509 := by
+  have w0 := Quick.cover (n:=16) (s:=420) (d:=48604762) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=420) (d:=48670298) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=16) (s:=420) (d:=48735834) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=16) (s:=420) (d:=48801370) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=16) (s:=420) (d:=48866906) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=16) (s:=420) (d:=48932442) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  have w6 := Quick.cover (n:=16) (s:=420) (d:=48997978) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e6
+  have joined := Windows.chain joined w6 (by decide)
+  have w7 := Quick.cover (n:=16) (s:=420) (d:=49063514) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e7
+  have joined := Windows.chain joined w7 (by decide)
+  have w8 := Quick.cover (n:=16) (s:=420) (d:=49129050) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e8
+  have joined := Windows.chain joined w8 (by decide)
+  have w9 := Quick.cover (n:=16) (s:=420) (d:=49194586) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e9
+  have joined := Windows.chain joined w9 (by decide)
+  have w10 := Quick.cover (n:=16) (s:=420) (d:=49260122) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e10
+  have joined := Windows.chain joined w10 (by decide)
+  have w11 := Quick.cover (n:=16) (s:=420) (d:=49325658) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e11
+  have joined := Windows.chain joined w11 (by decide)
+  have w12 := Quick.cover (n:=16) (s:=420) (d:=49391194) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e12
+  have joined := Windows.chain joined w12 (by decide)
+  have w13 := Quick.cover (n:=16) (s:=420) (d:=49456730) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e13
+  have joined := Windows.chain joined w13 (by decide)
+  have w14 := Quick.cover (n:=16) (s:=420) (d:=49522266) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e14
+  have joined := Windows.chain joined w14 (by decide)
+  have w15 := Quick.cover (n:=16) (s:=420) (d:=49587802) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e15
+  have joined := Windows.chain joined w15 (by decide)
+  have w16 := Quick.cover (n:=16) (s:=420) (d:=49653338) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e16
+  have joined := Windows.chain joined w16 (by decide)
+  have w17 := Quick.cover (n:=16) (s:=420) (d:=49718874) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e17
+  have joined := Windows.chain joined w17 (by decide)
+  have w18 := Quick.cover (n:=16) (s:=420) (d:=49784410) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e18
+  have joined := Windows.chain joined w18 (by decide)
+  have w19 := Quick.cover (n:=16) (s:=420) (d:=49849946) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e19
+  have joined := Windows.chain joined w19 (by decide)
+  have w20 := Quick.cover (n:=14) (s:=420) (d:=49915482) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e20
+  have joined := Windows.chain joined w20 (by decide)
+  have w21 := Quick.cover (n:=12) (s:=420) (d:=49931866) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e21
+  have joined := Windows.chain joined w21 (by decide)
+  have w22 := Quick.cover (n:=10) (s:=420) (d:=49935962) (L:=509)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e22
+  have joined := Windows.chain joined w22 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
 
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_24 : Rush.block 16 Rush.m189477 630 56871304 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_25 : Rush.block 15 Rush.m189477 630 56936839 30 210 = true := by decide +kernel
-
-set_option maxHeartbeats 50000000 in
-set_option maxRecDepth 6000 in
-lemma high_cert_4_26 : Rush.block 14 Rush.m189477 630 56969606 30 210 = true := by decide +kernel
-
-theorem high_strip4 : Windows 34838032982 35893730925 870 := by
-  have z := Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_0
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_1) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_2) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_3) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_4) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_5) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_6) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_7) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_8) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_9) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_10) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_11) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_12) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_13) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_14) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_15) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_16) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_17) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_18) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_19) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_20) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_21) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_22) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_23) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_24) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_25) (by decide)
-  have z := z.chain (Rush.cover (L:=870) Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) high_cert_4_26) (by decide)
-  exact z.trim (by decide) (by decide)
+lemma fast_strip_4 : Windows 20414000509 20973288181 509 :=
+  fast_frame_4 fast_block_4_0 fast_block_4_1 fast_block_4_2 fast_block_4_3 fast_block_4_4 fast_block_4_5 fast_block_4_6 fast_block_4_7 fast_block_4_8 fast_block_4_9 fast_block_4_10 fast_block_4_11 fast_block_4_12 fast_block_4_13 fast_block_4_14 fast_block_4_15 fast_block_4_16 fast_block_4_17 fast_block_4_18 fast_block_4_19 fast_block_4_20 fast_block_4_21 fast_block_4_22
 
 end KaneFinite
 end
 
-/- Source module HighResult -/
-section
-namespace KaneDyadic
-open Real KaneFinite
-
-theorem upper_entries {a c w H h : ℕ} (pa : 0 < a) (span : H=c-a)
-    (low : 256 ≤ H) (cap : H ≤ 8500000)
-    (ph : 0 < h) (hs : h ≤ H) (sep : c ≤ w-h)
-    (bound : w < 2*c^(Nat.log 2 H+1))
-    (cube : 4*((a:ℝ)+1)*log ((a:ℝ)+1) ≤ (H:ℝ)^3)
-    (eq : c.descFactorial H = w.descFactorial h) :
-    65536 < H ∧ 2520994705244 ≤ w ∧ (H ≤ 262144 → H ≤ h+30) :=
-  from_strips pa span low cap ph hs sep bound cube eq
-    high_strip0 high_strip1 high_strip2 high_strip3 high_strip4
-
-end KaneDyadic
-end
-
-/- Source module CenterStrip -/
+/- Source module LiteHighStrip5 -/
 section
 namespace KaneFinite
 
-/-- The last strip from the previous stage also excludes small Y in the next stage. -/
-theorem center_height {c w H h : ℕ}
-    (hc : H ≤ c) (low : 262144 ≤ H) (cap : H ≤ 8500000)
-    (hs : h ≤ H) (sep : c ≤ w-h) (eq : c.descFactorial H = w.descFactorial h)
-    (start : 2520994705244 ≤ w)
-    (r4 : Windows (34838032112+870) (34838032112+1055697943+870) 870) :
-    6000000000000 ≤ w :=
-  single_step (E:=262143) (W:=43) (K:=47) (U:=34838032112)
-    (T:=1055697943) (L:=870) (M:=180) (m:=33)
-    hc (by omega) hs sep eq cap (by omega) start r4
-    (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide)
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_0 : Quick.block 16 Rush.m146844 630 33290933 = true := by decide +kernel
 
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_1 : Quick.block 16 Rush.m146844 630 33356469 = true := by decide +kernel
 
-/-- The prime multiplicities in these strips can differ by only one or two. -/
-lemma center_drift {c w H h k p : ℕ} (hc : H ≤ c) (sep : c ≤ w-h)
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_2 : Quick.block 16 Rush.m146844 630 33422005 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_3 : Quick.block 16 Rush.m146844 630 33487541 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_4 : Quick.block 15 Rush.m146844 630 33553077 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_5 : Quick.block 14 Rush.m146844 630 33585845 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_6 : Quick.block 10 Rush.m146844 630 33602229 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_5_7 : Quick.block 10 Rush.m146844 630 33603253 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_5
+    (e0 : Quick.block 16 Rush.m146844 630 33290933 = true)
+    (e1 : Quick.block 16 Rush.m146844 630 33356469 = true)
+    (e2 : Quick.block 16 Rush.m146844 630 33422005 = true)
+    (e3 : Quick.block 16 Rush.m146844 630 33487541 = true)
+    (e4 : Quick.block 15 Rush.m146844 630 33553077 = true)
+    (e5 : Quick.block 14 Rush.m146844 630 33585845 = true)
+    (e6 : Quick.block 10 Rush.m146844 630 33602229 = true)
+    (e7 : Quick.block 10 Rush.m146844 630 33603253 = true) :
+    Windows 20973288391 21170074794 719 := by
+  have w0 := Quick.cover (n:=16) (s:=630) (d:=33290933) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=630) (d:=33356469) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=16) (s:=630) (d:=33422005) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=16) (s:=630) (d:=33487541) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=15) (s:=630) (d:=33553077) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=14) (s:=630) (d:=33585845) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  have w6 := Quick.cover (n:=10) (s:=630) (d:=33602229) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e6
+  have joined := Windows.chain joined w6 (by decide)
+  have w7 := Quick.cover (n:=10) (s:=630) (d:=33603253) (L:=719)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e7
+  have joined := Windows.chain joined w7 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma fast_strip_5 : Windows 20973288391 21170074794 719 :=
+  fast_frame_5 fast_block_5_0 fast_block_5_1 fast_block_5_2 fast_block_5_3 fast_block_5_4 fast_block_5_5 fast_block_5_6 fast_block_5_7
+
+end KaneFinite
+end
+
+/- Source module LiteHighStrip6 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_6_0 : Quick.block 16 Rush.m146844 1260 16801647 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_6_1 : Quick.block 16 Rush.m146844 1260 16867183 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_6_2 : Quick.block 12 Rush.m146844 1260 16932719 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_6_3 : Quick.block 10 Rush.m146844 1260 16936815 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_6_4 : Quick.block 10 Rush.m146844 1260 16937839 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_6
+    (e0 : Quick.block 16 Rush.m146844 1260 16801647 = true)
+    (e1 : Quick.block 16 Rush.m146844 1260 16867183 = true)
+    (e2 : Quick.block 12 Rush.m146844 1260 16932719 = true)
+    (e3 : Quick.block 10 Rush.m146844 1260 16936815 = true)
+    (e4 : Quick.block 10 Rush.m146844 1260 16937839 = true) :
+    Windows 21170075424 21341910440 1349 := by
+  have w0 := Quick.cover (n:=16) (s:=1260) (d:=16801647) (L:=1349)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=1260) (d:=16867183) (L:=1349)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=12) (s:=1260) (d:=16932719) (L:=1349)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=10) (s:=1260) (d:=16936815) (L:=1349)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=10) (s:=1260) (d:=16937839) (L:=1349)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma fast_strip_6 : Windows 21170075424 21341910440 1349 :=
+  fast_frame_6 fast_block_6_0 fast_block_6_1 fast_block_6_2 fast_block_6_3 fast_block_6_4
+
+end KaneFinite
+end
+
+/- Source module LiteHighStrip7 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_7_0 : Quick.block 16 Rush.m146844 1470 14518306 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_7_1 : Quick.block 16 Rush.m146844 1470 14583842 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_7_2 : Quick.block 13 Rush.m146844 1470 14649378 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_7_3 : Quick.block 10 Rush.m146844 1470 14657570 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_7
+    (e0 : Quick.block 16 Rush.m146844 1470 14518306 = true)
+    (e1 : Quick.block 16 Rush.m146844 1470 14583842 = true)
+    (e2 : Quick.block 13 Rush.m146844 1470 14649378 = true)
+    (e3 : Quick.block 10 Rush.m146844 1470 14657570 = true) :
+    Windows 21341910650 21548112671 1559 := by
+  have w0 := Quick.cover (n:=16) (s:=1470) (d:=14518306) (L:=1559)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=16) (s:=1470) (d:=14583842) (L:=1559)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=13) (s:=1470) (d:=14649378) (L:=1559)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=10) (s:=1470) (d:=14657570) (L:=1559)
+    Rush.verified146844 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma fast_strip_7 : Windows 21341910650 21548112671 1559 :=
+  fast_frame_7 fast_block_7_0 fast_block_7_1 fast_block_7_2 fast_block_7_3
+
+end KaneFinite
+end
+
+/- Source module LiteHighStrip8 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_8_0 : Quick.block 16 Rush.m189477 1680 12826257 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_8_1 : Quick.block 14 Rush.m189477 1680 12891793 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_8_2 : Quick.block 11 Rush.m189477 1680 12908177 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_8_3 : Quick.block 10 Rush.m189477 1680 12910225 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_8
+    (e0 : Quick.block 16 Rush.m189477 1680 12826257 = true)
+    (e1 : Quick.block 14 Rush.m189477 1680 12891793 = true)
+    (e2 : Quick.block 11 Rush.m189477 1680 12908177 = true)
+    (e3 : Quick.block 10 Rush.m189477 1680 12910225 = true) :
+    Windows 21548112881 21689876769 1769 := by
+  have w0 := Quick.cover (n:=16) (s:=1680) (d:=12826257) (L:=1769)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=14) (s:=1680) (d:=12891793) (L:=1769)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=11) (s:=1680) (d:=12908177) (L:=1769)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=10) (s:=1680) (d:=12910225) (L:=1769)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma fast_strip_8 : Windows 21548112881 21689876769 1769 :=
+  fast_frame_8 fast_block_8_0 fast_block_8_1 fast_block_8_2 fast_block_8_3
+
+end KaneFinite
+end
+
+/- Source module LiteHighStrip9 -/
+section
+namespace KaneFinite
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_9_0 : Quick.block 16 Rush.m189477 1890 11476125 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_9_1 : Quick.block 14 Rush.m189477 1890 11541661 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_9_2 : Quick.block 13 Rush.m189477 1890 11558045 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_9_3 : Quick.block 12 Rush.m189477 1890 11566237 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_9_4 : Quick.block 11 Rush.m189477 1890 11570333 = true := by decide +kernel
+
+set_option maxHeartbeats 23000000 in
+set_option maxRecDepth 5000 in
+lemma fast_block_9_5 : Quick.block 10 Rush.m189477 1890 11572381 = true := by decide +kernel
+
+set_option maxHeartbeats 2200000 in
+set_option maxRecDepth 5000 in
+lemma fast_frame_9
+    (e0 : Quick.block 16 Rush.m189477 1890 11476125 = true)
+    (e1 : Quick.block 14 Rush.m189477 1890 11541661 = true)
+    (e2 : Quick.block 13 Rush.m189477 1890 11558045 = true)
+    (e3 : Quick.block 12 Rush.m189477 1890 11566237 = true)
+    (e4 : Quick.block 11 Rush.m189477 1890 11570333 = true)
+    (e5 : Quick.block 10 Rush.m189477 1890 11572381 = true) :
+    Windows 21689876979 21872144837 1979 := by
+  have w0 := Quick.cover (n:=16) (s:=1890) (d:=11476125) (L:=1979)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e0
+  have w1 := Quick.cover (n:=14) (s:=1890) (d:=11541661) (L:=1979)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e1
+  have joined := Windows.chain w0 w1 (by decide)
+  have w2 := Quick.cover (n:=13) (s:=1890) (d:=11558045) (L:=1979)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e2
+  have joined := Windows.chain joined w2 (by decide)
+  have w3 := Quick.cover (n:=12) (s:=1890) (d:=11566237) (L:=1979)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e3
+  have joined := Windows.chain joined w3 (by decide)
+  have w4 := Quick.cover (n:=11) (s:=1890) (d:=11570333) (L:=1979)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e4
+  have joined := Windows.chain joined w4 (by decide)
+  have w5 := Quick.cover (n:=10) (s:=1890) (d:=11572381) (L:=1979)
+    Rush.verified189477 (by decide) (by decide) (by decide) (by decide) (by decide) e5
+  have joined := Windows.chain joined w5 (by decide)
+  intro z l u
+  exact joined z (le_trans (by decide) l) (lt_of_lt_of_le u (by decide))
+
+lemma fast_strip_9 : Windows 21689876979 21872144837 1979 :=
+  fast_frame_9 fast_block_9_0 fast_block_9_1 fast_block_9_2 fast_block_9_3 fast_block_9_4 fast_block_9_5
+
+end KaneFinite
+end
+
+/- Source module FastCenter -/
+section
+namespace KaneFinite
+open Real
+
+lemma fast_drift {c w H h k p : ℕ} (hc : H ≤ c) (sep : c ≤ w-h)
     (eq : c.descFactorial H = w.descFactorial h) (pp : Nat.Prime p)
-    (low : w-h < k*p) (high : k*p ≤ w) (large : 34000000000 ≤ p)
+    (lo : w-h < k*p) (hi : k*p ≤ w) (large : 20414000000 < p)
     (close : w-(c-H) ≤ 80000000000) :
-    (w-h < c+p ∧ p < w-(c-H)) ∨ (w-h < c+2*p ∧ 2*p < w-(c-H)) := by
-  obtain ⟨r,_,rk,rl,ru⟩ := paired_entry hc sep eq pp low high
-  have b : k < r+3 := by
+    (w-h < c+p ∧ p < w-(c-H)) ∨
+      (w-h < c+2*p ∧ 2*p < w-(c-H)) ∨ (w-h < c+3*p ∧ 3*p < w-(c-H)) := by
+  obtain ⟨r,_,rk,rl,ru⟩ := paired_entry hc sep eq pp lo hi
+  have b : k < r+4 := by
     by_contra! big
     have a := Nat.mul_le_mul_right p big
     rw [Nat.add_mul] at a
     omega
-  rcases (show k = r+1 ∨ k = r+2 by omega) with e|e
-  · rw [e,Nat.add_mul,one_mul] at low high
+  rcases (show k = r+1 ∨ k = r+2 ∨ k = r+3 by omega) with e|e|e
+  · rw [e,Nat.add_mul,one_mul] at lo hi
     omega
-  · rw [e,Nat.add_mul] at low high
+  · rw [e,Nat.add_mul] at lo hi
     omega
+  rw [e,Nat.add_mul] at lo hi
+  omega
 
 set_option maxRecDepth 5000 in
-set_option maxHeartbeats 1200000 in
-lemma center_pair {c w H h k j : ℕ} (hc : H ≤ c) (cap : H ≤ 8500000) (hs : h ≤ H)
+set_option maxHeartbeats 1600000 in
+lemma fast_center_pair {c w H h k j : ℕ} (hc : H ≤ c) (cap : H ≤ 8500000) (hs : h ≤ H)
     (sep : c ≤ w-h) (eq : c.descFactorial H = w.descFactorial h)
     (close : w-(c-H) ≤ 80000000000)
-    (r4 : Windows (34838032112+870) (34838032112+1055697943+870) 870)
-    (lo : k*35365881953 ≤ w) (hi : w < (k+1)*35365881953)
-    (kp : 0 < k) (spread : j*35365881953 ≤ k*527848971)
-    (fit : (k+j)*870 ≤ h) (dist : k*17000000+8500000 ≤ j*34000000000) : False := by
-  have a : 35365881953 ≤ w/k :=
-    (Nat.le_div_iff_mul_le kp).mpr (by rw [Nat.mul_comm]; exact lo)
-  have b : w/k < 35893730924 := by
-    apply (Nat.div_lt_iff_lt_mul kp).mpr
-    omega
-  have r : 34838032982 ≤ w/(k+j) := by
-    apply (Nat.le_div_iff_mul_le (by omega)).mpr
-    omega
-  have s : w/(k+j) ≤ w/k := Nat.div_le_div_left (by omega) kp
-  obtain ⟨p,l,u,e,i⟩ := scaled_up (w:=w) (h:=h) r4 kp (by omega) (by omega) (by omega)
-  obtain ⟨q,l',u',e',z⟩ := scaled_up (w:=w) (h:=h) r4 (show 0 < k+j by omega)
-    fit (by omega) (by omega)
-  have p1 : p ≤ w/k := (Nat.le_div_iff_mul_le kp).mpr (by rw [Nat.mul_comm]; exact u)
-  have q1 : q ≤ w/(k+j) := (Nat.le_div_iff_mul_le (by omega)).mpr (by rw [Nat.mul_comm]; exact u')
-  have pl : 34000000000 ≤ p := by omega
-  have ql : 34000000000 ≤ q := by omega
+    (win : Windows 20414000509 20973288181 509)
+    (kp : 0 < k) (fit : (k+j)*509 ≤ h)
+    (lo : (k+j)*20414000000 ≤ w-h) (hi : w-h < (k+j+1)*20414000000)
+    (room : (j+1)*20414000000 ≤ k*559287672)
+    (dist : k*17000000+8500000 ≤ j*20414000000) : False := by
+  obtain ⟨p,q,pl,pu,pp,lp,hp,ql,qu,pq,lq,hq⟩ :=
+    fast_pair_window (U:=20414000000) (T:=559287672) (L:=509)
+      (by omega) win kp fit lo hi room
   have gap : q + (H+h) < p := by
     apply Nat.lt_of_mul_lt_mul_left (a:=k)
     rw [Nat.mul_add]
-    rw [Nat.add_mul] at u'
-    have f := Nat.mul_le_mul_left j ql
+    rw [Nat.add_mul] at qu
+    have f := Nat.mul_le_mul_left j lq.le
     have g := Nat.mul_le_mul_left k (show H+h ≤ 17000000 by omega)
     omega
-  have pd := center_drift hc sep eq e l u pl close
-  have qd := center_drift hc sep eq e' l' u' ql close
-  omega
-
-lemma center_fit {H h k w : ℕ} (low : 262144 ≤ H) (lag : H ≤ h+51)
-    (lo : k*35365881953 ≤ w) (bad : w < 40000000 * H) :
-    (k+1)*870 ≤ h ∧ (400 ≤ k → (k+5)*870 ≤ h) := by
-  have t : k*883 < H := by
-    apply Nat.lt_of_mul_lt_mul_left (a:=40000000)
-    have a : 40000000*883 ≤ 35365881953 := by decide
-    rw [Nat.mul_left_comm]
-    exact (Nat.mul_le_mul_left _ a).trans_lt (lo.trans_lt bad)
-  clear lo bad
+  have pd := fast_drift hc sep eq pp pl pu lp close
+  have qd := fast_drift hc sep eq pq ql qu lq close
   omega
 
 set_option maxRecDepth 5000 in
-set_option maxHeartbeats 1200000 in
+set_option maxHeartbeats 1600000 in
 theorem forty_million {c w H h : ℕ} (hc : H ≤ c) (low : 262144 ≤ H)
     (cap : H ≤ 8500000) (hs : h ≤ H) (sep : c ≤ w-h)
     (eq : c.descFactorial H = w.descFactorial h) (start : 2520994705244 ≤ w)
-    (r4 : Windows (34838032112+870) (34838032112+1055697943+870) 870) :
+    (win : Windows 20414000509 20973288181 509) :
     40000000 * H ≤ w := by
   by_contra! bad
   have upper : 40000000 * H ≤ 2^49 := by omega
@@ -18438,37 +19552,32 @@ theorem forty_million {c w H h : ℕ} (hc : H ≤ c) (low : 262144 ≤ H)
   have close : w-(c-H) ≤ 80000000000 :=
     gap_from_lag (E:=H-1) hc (by omega) (by omega) hs eq cap (by omega)
       bad upper lag (by omega) (by omega)
-  let k := w/35365881953
-  have lo : k*35365881953 ≤ w := by rw [Nat.mul_comm]; exact Nat.mul_div_le _ _
-  have hi : w < (k+1)*35365881953 :=
-    (Nat.div_lt_iff_lt_mul (by decide : 0 < 35365881953)).mp (Nat.lt_succ_self k)
-  have kp : 68 ≤ k := by omega
-  have ku : k ≤ 9700 := by omega
-  obtain ⟨fit,fit'⟩ := center_fit low lag lo bad
-  by_cases cut : k < 400
-  · have s : 1*35365881953 ≤ k*527848971 :=
-      le_trans (by decide : 1*35365881953 ≤ 68*527848971) (Nat.mul_le_mul_right _ kp)
-    have d : k*17000000+8500000 ≤ 1*34000000000 :=
-      le_trans (Nat.add_le_add_right (Nat.mul_le_mul_right _ cut.le) _) (by decide)
-    exact center_pair (k:=k) (j:=1) hc cap hs sep eq close r4 lo hi (by omega) s fit d
-  have s : 5*35365881953 ≤ k*527848971 :=
-    le_trans (by decide : 5*35365881953 ≤ 400*527848971)
-      (Nat.mul_le_mul_right _ (Nat.le_of_not_lt cut))
-  have d : k*17000000+8500000 ≤ 5*34000000000 :=
-    le_trans (Nat.add_le_add_right (Nat.mul_le_mul_right _ ku) _) (by decide)
-  exact center_pair (k:=k) (j:=5) hc cap hs sep eq close r4 lo hi (by omega) s (fit' (Nat.le_of_not_lt cut)) d
+  let k := (w-h)/20414000000
+  have lo : k*20414000000 ≤ w-h := by rw [Nat.mul_comm]; exact Nat.mul_div_le _ _
+  have hi : w-h < (k+1)*20414000000 :=
+    (Nat.div_lt_iff_lt_mul (by decide : 0 < 20414000000)).mp (Nat.lt_succ_self k)
+  have kp : 123 ≤ k := by omega
+  have ku : k ≤ 16656 := by omega
+  have fit : k*509 ≤ h := by omega
+  by_cases cut : k ≤ 1200
+  · have e : k-1+1=k := by omega
+    have spread := Nat.mul_le_mul_right 559287672 (by omega : 122 ≤ k-1)
+    have dist := Nat.mul_le_mul_right 17000000 (by omega : k-1 ≤ 1199)
+    exact fast_center_pair (k:=k-1) (j:=1) hc cap hs sep eq close win
+      (by omega) ((Nat.mul_le_mul_right 509 e.le).trans fit)
+      ((Nat.mul_le_mul_right 20414000000 e.le).trans lo)
+      (hi.trans_le (Nat.mul_le_mul_right 20414000000 (Nat.add_le_add_right e.ge 1)))
+      (le_trans (by decide) spread) (le_trans (Nat.add_le_add_right dist _) (by decide))
+  have e : k-15+15=k := by omega
+  have spread := Nat.mul_le_mul_right 559287672 (by omega : 1186 ≤ k-15)
+  have dist := Nat.mul_le_mul_right 17000000 (by omega : k-15 ≤ 16641)
+  exact fast_center_pair (k:=k-15) (j:=15) hc cap hs sep eq close win
+    (by omega) ((Nat.mul_le_mul_right 509 e.le).trans fit)
+    ((Nat.mul_le_mul_right 20414000000 e.le).trans lo)
+    (hi.trans_le (Nat.mul_le_mul_right 20414000000 (Nat.add_le_add_right e.ge 1)))
+    (le_trans (by decide) spread) (le_trans (Nat.add_le_add_right dist _) (by decide))
 
-end KaneFinite
-end
-
-/- Source module CombinePrime -/
-section
-namespace KaneFinite
-open Real
-
-/-- Use the last of the same five prime strips again above 262144.
-The explicit parameters a c w H h agree with the finite packing interface. -/
-theorem large_entries (r4 : Windows 34838032982 35893730925 870)
+theorem large_entries (r4 : Windows 20414000509 20973288181 509)
     (a c w H h : ℕ) (pa : 0 < a) (span : H = c-a)
     (low : 262144 < H) (cap : H ≤ 8500000)
     (ph : 0 < h) (hs : h ≤ H) (sep : c ≤ w-h)
@@ -18483,6 +19592,24 @@ theorem large_entries (r4 : Windows 34838032982 35893730925 870)
   exact ⟨lag,forty_million (by omega) low.le cap hs sep eq start r4⟩
 
 end KaneFinite
+end
+
+/- Source module FastCaps -/
+section
+namespace KaneDyadic
+open Real KaneFinite
+
+theorem upper_entries {a c w H h : ℕ} (pa : 0 < a) (span : H=c-a)
+    (low : 256 ≤ H) (cap : H ≤ 8500000)
+    (ph : 0 < h) (hs : h ≤ H) (sep : c ≤ w-h)
+    (bound : w < 2*c^(Nat.log 2 H+1))
+    (cube : 4*((a:ℝ)+1)*log ((a:ℝ)+1) ≤ (H:ℝ)^3)
+    (eq : c.descFactorial H = w.descFactorial h) :
+    65536 < H ∧ 2520994705244 ≤ w ∧ (H ≤ 262144 → H ≤ h+30) :=
+  from_strips pa span low cap ph hs sep bound cube eq
+    fast_strip_0 fast_strip_1 fast_strip_2 fast_strip_3 fast_strip_4 fast_strip_5 fast_strip_6 fast_strip_7 fast_strip_8 fast_strip_9
+
+end KaneDyadic
 end
 
 /- Source module KaneBase -/
@@ -22608,7 +23735,7 @@ theorem no_long_products :
   intro a c u w pa ph cu sh gap upper bound cube eq
   by_cases small : c-a ≤ 8500000
   · exact KanePacking.below_cap @KaneDyadic.upper_entries
-      (KaneFinite.large_entries KaneFinite.high_strip4)
+      (KaneFinite.large_entries KaneFinite.fast_strip_4)
       a c u w pa ph small cu sh gap upper bound cube eq
   by_cases big : 160 ≤ log ((c-a:ℕ):ℝ)
   · have ww : w < 2*c^(2*Nat.log 2 (c-a)+2) :=
